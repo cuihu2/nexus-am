@@ -81,6 +81,9 @@ int main(void) {
         phase = "range-dma";
         LOG_DEBUG("[HPU][ISSUE] p0 DLOAD line=%u count=%u -> "
                "DSTORE line=%u count=%u -> PSYNC\n", source, lines, output, lines);
+#ifdef HPU_DUAL
+        if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
         if (dload(P0, source, lines) != 0 ||
             dstore_release(P0, output, lines) != 0)
             return failure(__LINE__, phase);

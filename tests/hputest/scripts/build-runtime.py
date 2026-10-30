@@ -16,6 +16,7 @@ import build_performance as performance
 from import_package import import_package, read_json, require
 from case_program import case_program_path, verify_case_program
 from psync_prefixes import is_psync_case, prepare_prefixes, verify_prefix_elf
+import dual_contract as dual
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = ("group", "case_id", "producer", "elf", "bin", "degree", "level", "qualifier")
@@ -76,6 +77,11 @@ def target_recipe(args, low_specs, groups, perf):
                  for name in ("cte.c", "cte64.c", "mtime.S"))
     paths.extend((args.am_home / "am/include").glob("*.h"))
     paths.append(args.am_home / "am/include/arch/riscv64-xs.h")
+    paths.append(ROOT / "scripts/dual_contract.py")
+    if dual.is_dual(args.arch):
+        paths.extend(args.am_home / name for name in
+                     ("am/arch/riscv64-xs-hpu-dual.mk", "am/include/arch/riscv64-xs-hpu-dual.h",
+                      "am/src/noop/isa/riscv/trm.c"))
     paths.extend((args.am_home / "libs/klib/include").glob("*.h"))
     paths.extend((baseline / "include").rglob("*.h"))
     if low_specs:
@@ -122,7 +128,8 @@ def build_request(args, low_specs, groups, perf):
 
 def prepare_export(args, low_specs, groups, perf):
     """恢复只接受同一清单和构建合同；既有运行文件仍须在本轮重新验证。"""
-    require(not (args.output / "hpu.zip").exists() and not (args.output / "hpu.zip").is_symlink(),
+    package = args.output / dual.package_name(args.arch)
+    require(not package.exists() and not package.is_symlink(),
             "运行包已存在，请使用新的运行导出目录")
     request = build_request(args, low_specs, groups, perf)
     marker = args.output / "RUNTIME_BUILD_REQUEST.json"
@@ -186,7 +193,7 @@ def prepare_native_reuse(args, groups, perf):
             not args.output.is_relative_to(source) and not source.is_relative_to(args.output),
             "复用源和新输出必须是互不重叠的独立目录")
     old = read_json(reuse_file(source, "RUNTIME_BUILD_REQUEST.json"))
-    reuse_file(source, "hpu.zip")
+    reuse_file(source, dual.package_name(args.arch))
     current = build_request(args, [], groups, perf)
     fields = ("schema_version", "producer_commit", "am_home", "producer", "native_build", "arch", "cross",
               "wait_cycles", "suite", "variant", "log_level")
@@ -254,7 +261,7 @@ def reuse_native_case(args, spec, plan):
         disassembly = reuse_file(source, str(artifact) + ".txt")
         require(disassembly.read_bytes() == subprocess.check_output([args.cross + "objdump", "-d", elf]),
                 f"复用反汇编与实际ELF不同：{case_id}")
-        performance.verify_elf(elf, disassembly, data, meta, args.cross)
+        performance.verify_elf(elf, disassembly, data, {**meta, "target_arch": args.arch}, args.cross)
     else:
         if is_psync_case(spec):
             prefix_meta = prepare_prefixes(package, data, spec, plan["producer_commit"], verify_existing=True)
@@ -263,7 +270,9 @@ def reuse_native_case(args, spec, plan):
             actual = functional.verify_elf(elf, args.cross, meta)
             expected = [int(word, 2) for word in (data / (spec["program_stem"] + ".inst32")).read_text().split()]
             require(actual == expected, f"复用ELF机器字不同：{case_id}")
-        performance.verify_embedded(elf, data, spec, args.cross)
+        performance.verify_embedded(elf, data, {**spec, "target_arch": args.arch}, args.cross)
+    if dual.is_dual(args.arch) and not is_perf:
+        dual.verify_elf(elf, args.cross, meta, performance=is_perf)
     if mode == "silent":
         run([sys.executable, ROOT / "scripts/verify-silent-elf.py", "--elf", elf, "--cross-compile", args.cross])
     return stage_runtime(args, spec, elf, binary)
@@ -410,7 +419,8 @@ def build_functional(args, spec, pin, validator):
     binary = context.output / "artifact" / mode / spec["case_id"] / spec["case_id"]
     # 功能包与性能包使用相同的只读嵌入镜像检查，日志不进入下载包。
     performance.verify_embedded(Path(str(binary) + ".elf"), data,
-                                {"memory_base": "0x87000000", "minimum_ram_bytes": 268435456}, args.cross)
+                                {"memory_base": "0x87000000", "minimum_ram_bytes": 268435456,
+                                 "target_arch": args.arch}, args.cross)
     return stage_runtime(args, spec, Path(str(binary) + ".elf"), Path(str(binary) + ".bin"))
 
 
@@ -479,7 +489,7 @@ def main():
     parser.add_argument("--resume", action="store_true",
                         help="仅恢复同一清单/pin/参数；本轮重新验证后只复用逐字相同的ELF+BIN")
     parser.add_argument("--jobs", default=4, type=int)
-    parser.add_argument("--arch", default="riscv64-xs", choices=["riscv64-xs"])
+    parser.add_argument("--arch", default=dual.DUAL_ARCH, choices=[dual.SINGLE_ARCH, dual.DUAL_ARCH])
     parser.add_argument("--cross", default="riscv64-linux-gnu-")
     parser.add_argument("--wait-cycles", default=25000000, type=int)
     args = parser.parse_args()
@@ -528,8 +538,8 @@ def main():
             writer.writeheader()
             writer.writerows(rows)
     run([sys.executable, ROOT / "scripts/package-runtime.py", "--catalog", catalog,
-         "--root", "runtime=" + str(args.output / "runtime"), "--check-tree", "--output", args.output / "hpu.zip"])
-    print(f"{args.output / 'hpu.zip'}: {len(rows)} cases, ELF+BIN only; hardware not verified")
+         "--root", "runtime=" + str(args.output / "runtime"), "--check-tree", "--output", args.output / dual.package_name(args.arch)])
+    print(f"{args.output / dual.package_name(args.arch)}: {len(rows)} cases, ELF+BIN only; hardware not verified")
 
 
 if __name__ == "__main__":

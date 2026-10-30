@@ -43,6 +43,9 @@ int main(void) {
     fixture_copy(LINE_A, RNS_A);
 
     /* p0、line 偏移和 line 数都是参数，调用可直接复用于其他对象。 */
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     if (dload(P0, LINE_A, RNS_LINES) != 0) return case_fail(__FILE__, __LINE__);
 
     /* 故意停在这里；由仿真 cycle limit 结束本用例。 */

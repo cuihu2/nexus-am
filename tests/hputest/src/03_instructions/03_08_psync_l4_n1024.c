@@ -123,6 +123,12 @@ int main(void) {
 
             /* 4. 三个独立官方fixed入口，不是重复同一个完整程序冒充三种前序。 */
             phase_mark(PHASE_ISSUE);
+#ifdef HPU_DUAL
+            if (hpu_dual_issue_barrier() != 0) {
+                irq_close();
+                return case_fail_at(__FILE__, __LINE__);
+            }
+#endif
             if (scenario == 0U)
                 program_rc = hpu_run_instruction_psync_l4_n1024_idle();
             else if (scenario == 1U)

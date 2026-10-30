@@ -1,6 +1,6 @@
 # 当前HPU交付入口
 
-默认分支名为`master`；HPU活动源码、唯一清单和依赖统一在[tests/hputest](tests/hputest/README.md)，inline-asm固定为`cfee951`。默认下载只有一个`hpu.zip`，按00～07分目录，仅含ELF和BIN。旧workload路径只保留Makefile兼容入口。
+当前为独立实验分支`1030-dual-hpu-it`，基于交接指定的已通过单核基线`631f9970`，inline-asm固定`cfee951`。它不包含master的预加载profiling改造，也不改写master。默认构建同编号的109项双HPU用例，导出单个`hpu-dual.zip`，按00～07分目录，仅含ELF和BIN。每个ELF由两个hart运行，各自完成一份完整任务；不是单个算子跨HPU切分。软件构建不等于双核RTL已通过，见[双核说明](tests/hputest/docs/DUAL_HPU.md)。
 
 - 默认109项；03～05仅保留N1024、输入level4，其它参数用例及源码已移除，00～02与06保持不变。
 - 07保留N1024/N8192、三算法全部level4的36项端到端cycle测试；另有6项可选顶层API回归。见[性能说明](tests/hputest/docs/PERFORMANCE.md)。

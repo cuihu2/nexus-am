@@ -37,6 +37,9 @@ int main(void) {
     if (timeout == TIMEOUT || (status & STATUS_BUSY) != 0U) return case_fail(__FILE__, __LINE__);
 
     fixture_copy(LINE_A, RNS_A);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     if (dload(P0, LINE_A, RNS_LINES) != 0) return case_fail(__FILE__, __LINE__);
 
     /* STATUS 是 MMIO 地址 0x08000014，不是 csrr。 */

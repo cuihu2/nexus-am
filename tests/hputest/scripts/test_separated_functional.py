@@ -29,7 +29,9 @@ class SeparatedFunctionalTests(unittest.TestCase):
     def sources(self):
         for row in self.rows:
             path = expected_source(row)
-            yield row, path, (ROOT / path).read_text()
+            # 本组保留单核分支的旧流程验收；双核屏障/失败清理由test_dual_cases独立检查。
+            source = re.sub(r"#ifdef HPU_DUAL\n.*?^#endif\n", "", (ROOT / path).read_text(), flags=re.M | re.S)
+            yield row, path, source
 
     def test_every_case_has_a_unique_named_main_and_catalog_source(self):
         self.assertEqual(len(self.rows), 44)

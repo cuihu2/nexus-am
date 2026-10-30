@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""按显式交付清单生成一个仅含00～07组ELF和BIN的hpu.zip。"""
+"""按显式清单生成仅含ELF和BIN的hpu.zip或双核hpu-dual.zip。"""
 import argparse
 import csv
 import os
@@ -107,7 +107,8 @@ def prepare_files(catalog, roots, check_tree=False):
 def package_runtime(catalog, roots, output, check_tree=False):
     files = prepare_files(catalog, roots, check_tree)
     output = Path(output).absolute()
-    require(output.name == "hpu.zip", "runtime archive must be named hpu.zip")
+    require(output.name in ("hpu.zip", "hpu-dual.zip"),
+            "runtime archive must be named hpu.zip or hpu-dual.zip")
     require(not output.exists() and not output.is_symlink(), f"output already exists: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary_name = tempfile.mkstemp(prefix=".hpu-runtime-", suffix=".zip", dir=output.parent)

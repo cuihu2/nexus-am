@@ -4,7 +4,7 @@
 #include <hpu/report.h>
 
 /* CPU缓存行数据在BSS，不位于HPU的DDR window中。 */
-static volatile uint32_t cpu_scratch[8];
+static HPU_TLS volatile uint32_t cpu_scratch[8];
 
 /*
  * 测试点：02_16_cpu_hpu_mem_branch_mix
@@ -57,6 +57,9 @@ int main(void) {
     csr_write(CSR_COMMIT, COMMIT);
     if (wait_window(1) != 0 || check_status() != 0)
         return edge_failure(__FILE__, __LINE__, "commit");
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     if (dload_mod(LINE_MOD, 1U) != 0 || pmodld(0U) != 0 ||
         dload(P0, LINE_A, 1U) != 0 || dload(P1, LINE_B, 1U) != 0)
         return edge_failure(__FILE__, __LINE__, "load");

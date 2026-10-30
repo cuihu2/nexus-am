@@ -17,8 +17,13 @@
 #define PLIC_BASE_ADDR         (0x3c000000UL)
 #if defined(__ARCH_RISCV64_XS) && defined(LINKNAN_HPU_IT)
 /* 256 SoC external inputs plus the HPU completion input. */
+#ifdef HPU_DUAL
+#define PLIC_NUM_SOURCES       258UL
+#define PLIC_NUM_CONTEXTS      4UL
+#else
 #define PLIC_NUM_SOURCES       257UL
 #define PLIC_NUM_CONTEXTS      2UL
+#endif
 #endif
 #elif defined(__ARCH_RISCV64_XS_SOUTHLAKE) || defined(__ARCH_RISCV64_XS_SOUTHLAKE_FLASH)
 #define MAX_EXTERNAL_INTR      256UL

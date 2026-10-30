@@ -70,6 +70,9 @@ int main(void) {
 
         LOG_DEBUG("[HPU][STR001][ISSUE] DLOAD p0/A -> DLOAD p1/B -> "
                "DSTORE p0/OUT -> DSTORE p1/OUT_B -> PSYNC; burst has no printf\n");
+#ifdef HPU_DUAL
+        if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
         if (dload(P0, LINE_A, POLY_LINES) != 0)
             return failure(__LINE__, "dload-p0");
         if (dload(P1, LINE_B, POLY_LINES) != 0)

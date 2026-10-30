@@ -1,6 +1,7 @@
 #ifndef HPU_TRACE_H
 #define HPU_TRACE_H
 #include <stdint.h>
+#include <hpu/dual.h>
 
 enum { TRACE_PREPARE=1, TRACE_CONFIGURE, TRACE_ISSUE, TRACE_WAIT,
        TRACE_COMPARE, TRACE_GUARD, TRACE_DONE };
@@ -8,7 +9,7 @@ struct hpu_trace_record {
     uint32_t magic, phase, instruction, dma, word, status, irq, fault;
     uint64_t wait_cycles;
 };
-extern volatile struct hpu_trace_record application_trace;
+extern HPU_TLS volatile struct hpu_trace_record application_trace;
 
 /* 仅写内存诊断记录，不打印、不读 MMIO，不启动计时器或中断。 */
 static inline void trace_phase(uint32_t phase) {

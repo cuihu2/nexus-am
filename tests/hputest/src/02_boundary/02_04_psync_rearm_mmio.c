@@ -74,6 +74,9 @@ int main(void) {
         LOG_DEBUG("[HPU][EMPTY-PROGRAM] event=%u expected_IRQ=1 then W1C=0; "
                "observation=MMIO,not-PLIC\n", event);
         phase = "terminal-psync";
+#ifdef HPU_DUAL
+        if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
         psync();
         if (wait_irq() != 0) return failure(__LINE__, phase);
         if (check_status() != 0) return failure(__LINE__, phase);

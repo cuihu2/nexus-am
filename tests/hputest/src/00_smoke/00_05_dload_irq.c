@@ -38,6 +38,12 @@ int main(void) {
 
     fixture_copy(LINE_A, RNS_A);
     if (irq_open() != 0) return case_fail(__FILE__, __LINE__);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) {
+        irq_close();
+        return case_fail(__FILE__, __LINE__);
+    }
+#endif
     if (dload(P0, LINE_A, RNS_LINES) != 0) {
         irq_close();
         return case_fail(__FILE__, __LINE__);

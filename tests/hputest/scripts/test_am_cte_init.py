@@ -4,6 +4,7 @@
 主机桩仅替换RISC-V内联汇编；不声称模拟特权级、PLIC或RTL时序。
 """
 from pathlib import Path
+from functools import lru_cache
 import json
 import os
 import re
@@ -157,15 +158,25 @@ def mock_assembly(source):
     return "".join(result) + source[last:]
 
 
+@lru_cache(maxsize=2)
+def machine_trap_source(dual=False):
+    """Select real assembler-with-cpp branches before interpreting instructions."""
+    command = [os.environ.get("CC", "cc"), "-E", "-P", "-x", "assembler-with-cpp", "-UHPU_DUAL"]
+    if dual:
+        command.append("-DHPU_DUAL=1")
+    return subprocess.check_output(command + [str(MTIME)], text=True)
+
+
 class TrapInstructionModel:
     """执行mtime.S中本次涉及的RV64整数/CSR指令；不是RTL或完整ISA模拟器。"""
     MASK = (1 << 64) - 1
 
-    def __init__(self, cause, pc=0x80000800, status=0x800, configured=False):
+    def __init__(self, cause, pc=0x80000800, status=0x800, configured=False, dual=False, hart=0):
+        self.dual = dual
         self.instructions, self.labels = [], {}
-        for line in MTIME.read_text().splitlines():
+        for line in machine_trap_source(dual).splitlines():
             line = line.split("#", 1)[0].strip()
-            if not line or line.startswith("."):
+            if not line or line.startswith(".") and not line.startswith(".word "):
                 continue
             if line.endswith(":"):
                 self.labels[line[:-1]] = len(self.instructions)
@@ -176,12 +187,16 @@ class TrapInstructionModel:
         self.original = dict(self.registers)
         self.csrs = {"mscratch": 0x80001000, "mcause": cause,
                      "mepc": pc, "mtval": 0xbad, "mstatus": status,
-                     "mie": 0, "mip": 0x220}
+                     "mie": 0, "mip": 0x220, "mhartid": hart}
         self.memory = {0x80001000: 0x80003000 if configured else 0,
                        0x80001008: 2048 if configured else 0,
                        0x80003000: 4096}
         self.addresses = {"__am_irq_rearm_request": 0x80000400,
-                          "__am_machine_trap_fault": 0x80002000}
+                          "__am_machine_trap_fault": 0x80002000,
+                          "hpu_dual_abort_code": 0x80002100}
+        if dual:
+            self.memory.update({0x80002000 + 8 * index: 0 for index in range(6)})
+            self.memory[0x80002100] = 0
         self.memory[0x80000400] = 0x30402073
         self.result = None
 
@@ -214,13 +229,17 @@ class TrapInstructionModel:
                 reg[destination] = ((reg[left] & value) if operation == "and" else
                                     (reg[left] << value) if operation == "slli" else
                                     reg[left] + value) & self.MASK
-            elif operation in ("sd", "ld", "lwu"):
+            elif operation in ("sd", "sw", "ld", "lwu"):
                 register, address = arguments
                 offset, base = re.fullmatch(r"(-?\d+)\((\w+)\)", address).groups()
                 address = reg[base] + int(offset)
                 if operation == "sd":
-                    assert 0x80001000 <= address < 0x80001028 or 0x80002000 <= address < 0x80002018 or address == 0x80003000
+                    fault_end = 0x80002030 if self.dual else 0x80002018
+                    assert 0x80001000 <= address < 0x80001028 or 0x80002000 <= address < fault_end or address == 0x80003000
                     mem[address] = reg[register]
+                elif operation == "sw":
+                    assert self.dual and address == self.addresses["hpu_dual_abort_code"]
+                    mem[address] = reg[register] & 0xffffffff
                 else:
                     reg[register] = mem[address]
                     if operation == "lwu":
@@ -232,12 +251,21 @@ class TrapInstructionModel:
             elif operation == "beqz":
                 if reg[arguments[0]] == 0:
                     cursor = self.labels[arguments[1]]
+            elif operation == "bgeu":
+                left, right, label = arguments
+                if reg[left] >= reg[right]:
+                    cursor = self.labels[label]
+            elif operation == "fence":
+                pass  # This isolated integer model makes no memory-order/RTL claim.
             elif operation == "j":
                 cursor = self.labels[arguments[0]]
             elif operation == "mret":
                 self.result = "returned"
                 return self
             elif operation == "tail" and arguments == ["_halt"]:
+                self.result = reg["a0"]
+                return self
+            elif operation == ".word" and int(arguments[0], 0) == 0x0005006b:
                 self.result = reg["a0"]
                 return self
             else:
@@ -320,6 +348,31 @@ class CteInitTests(unittest.TestCase):
         self.assertEqual(trap.registers, trap.original)
         # 禁timer的保存区仍安全，但不能处理未配置的timer调度。
         self.assertEqual(TrapInstructionModel((1 << 63) | 7).run().result, 2)
+
+    def test_dual_machine_trap_records_per_hart_and_publishes_abort(self):
+        for hart in (0, 1):
+            with self.subTest(hart=hart):
+                trap = TrapInstructionModel(5, dual=True, hart=hart).run()
+                self.assertEqual(trap.result, 2)
+                self.assertEqual([trap.memory[0x80002000 + 24 * hart + 8 * item] for item in range(3)],
+                                 [0x80000800, 5, 0xbad])
+                self.assertEqual([trap.memory[0x80002000 + 24 * (hart ^ 1) + 8 * item] for item in range(3)],
+                                 [0, 0, 0])
+                self.assertEqual(trap.memory[0x80002100], 2)
+                self.assertEqual(trap.csrs["mepc"], 0x80000800)
+                self.assertEqual(trap.csrs["mscratch"], 0x80001000)
+                external = TrapInstructionModel((1 << 63) | 11, dual=True, hart=hart).run()
+                self.assertEqual(external.result, "returned")
+                self.assertEqual(external.memory[0x80002100], 0)
+                self.assertEqual(external.registers, external.original)
+
+    def test_dual_machine_trap_rejects_unknown_hart_without_fault_record_overflow(self):
+        for hart in (2, 255):
+            with self.subTest(hart=hart):
+                trap = TrapInstructionModel(5, dual=True, hart=hart).run()
+                self.assertEqual(trap.result, 2)
+                self.assertEqual(trap.memory[0x80002100], 2)
+                self.assertEqual([trap.memory[0x80002000 + 8 * item] for item in range(6)], [0] * 6)
 
     def test_rv64_cross_compile_and_flash_port_symbols(self):
         compiler = shutil.which("riscv64-linux-gnu-gcc")

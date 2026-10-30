@@ -1,6 +1,7 @@
 #include <am.h>
 #include <riscv.h>
 #include <klib.h>
+#include <hpu_dual.h>
 
 extern char _heap_start;
 extern char _pmem_end;
@@ -24,6 +25,10 @@ void _putc(char ch) {
 }
 
 void _halt(int code) {
+#ifdef HPU_DUAL
+  /* Direct _halt calls obey the same fail-stop and leader-only PASS contract. */
+  code = hpu_dual_finish(code);
+#endif
   __asm__ volatile("mv a0, %0; .word 0x0005006b" : :"r"(code));
 
   // should not reach here during simulation
@@ -34,10 +39,14 @@ void _halt(int code) {
 }
 
 void _trm_init() {
+#ifdef HPU_DUAL
+  hpu_dual_boot();
+#else
 #ifdef UART16550
   __am_init_16550();
 #else
   __am_init_uartlite();
+#endif
 #endif
   extern const char __am_mainargs;
   int ret = main(&__am_mainargs);

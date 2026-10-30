@@ -3,6 +3,10 @@
 
 #include <platform.h>
 #include <layout.h>
+#ifdef HPU_DUAL
+_Static_assert((uint64_t)IMAGE_LINES * LINE_BYTES <= HPU_DUAL_DDR_STRIDE,
+               "dual native DDR images/guards overlap");
+#endif
 
 enum { PHASE_PREPARE = 1U, PHASE_CONFIGURE, PHASE_ISSUE, PHASE_WAIT,
        PHASE_COMPARE, PHASE_DONE, PHASE_FAIL };
@@ -16,7 +20,7 @@ struct workload_progress {
     /* 尾部追加，保留已有phase/MMIO/首错/cycle字段的RAM偏移。 */
     uint32_t source_line;
 };
-extern volatile struct workload_progress workload_trace;
+extern HPU_TLS volatile struct workload_progress workload_trace;
 extern const uint32_t initial_image[IMAGE_LINES * LINE_WORDS];
 extern const uint32_t golden_words[GOLDEN_WORDS];
 extern const uint8_t writable_lines[IMAGE_LINES];

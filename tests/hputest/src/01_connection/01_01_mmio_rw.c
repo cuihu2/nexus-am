@@ -85,6 +85,9 @@ int main(void) {
 
     /* PSYNC 产生可读 IRQ；显式 W1C 后再次读回，覆盖最后一个 CSR。 */
     phase = "terminal-psync";
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     psync();
     if (wait_irq() != 0) return failure(__LINE__, phase);
     if (check_status() != 0) return failure(__LINE__, phase);

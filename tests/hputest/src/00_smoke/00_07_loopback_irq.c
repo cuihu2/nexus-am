@@ -84,6 +84,12 @@ int main(void) {
     }
     /* 连续发指令期间不打印，避免串口延迟改变原有命令间隔。 */
     LOG_DEBUG("[HPU][07][PHASE] issue DLOAD -> DSTORE -> PSYNC; wait IRQ\n");
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) {
+        irq_close();
+        return case_fail(__FILE__, __LINE__);
+    }
+#endif
     rc = dload(P0, LINE_A, RNS_LINES);
     if (rc != 0) {
         irq_close();

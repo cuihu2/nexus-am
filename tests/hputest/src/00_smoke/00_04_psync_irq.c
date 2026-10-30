@@ -36,6 +36,12 @@ int main(void) {
     if (timeout == TIMEOUT || (status & STATUS_BUSY) != 0U) return case_fail(__FILE__, __LINE__);
 
     if (irq_open() != 0) return case_fail(__FILE__, __LINE__);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) {
+        irq_close();
+        return case_fail(__FILE__, __LINE__);
+    }
+#endif
     psync();
     rc = irq_wait();
     irq_close();

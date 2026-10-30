@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
+from test_dual_cases import MOCK_DUAL
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -51,14 +53,24 @@ class SeparatedPerformanceTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("gcc"), "gcc is required for source syntax checks")
     def test_all_sources_compile_at_silent_and_summary_log_levels(self):
+        self.compile_sources(dual=False)
+
+    @unittest.skipUnless(shutil.which("gcc"), "gcc is required for source syntax checks")
+    def test_all_dual_sources_compile_with_checked_am_interfaces(self):
+        self.compile_sources(dual=True)
+
+    def compile_sources(self, dual):
         parent = ROOT / "build/host-tests"
         parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="separated-perf-", dir=parent) as temporary:
             include = Path(temporary)
+            if dual:
+                (include / "hpu_dual.h").write_text(MOCK_DUAL)
             # 只替代硬件/布局声明，日志宏使用项目真实实现；不伪造硬件执行通过。
             (include / "workload.h").write_text(
                 "#include <stdint.h>\n"
                 "#define MEM_BASE UINT64_C(0x90000000)\n"
+                "#define MEM_BASE_CONSTANT MEM_BASE\n"
                 "#define WINDOW_LINES 64U\n"
                 "#define CASE_ID \"host-syntax-check\"\n"
                 "#define SCHEDULE_PROFILE \"optimized\"\n"
@@ -88,6 +100,7 @@ class SeparatedPerformanceTests(unittest.TestCase):
                     with self.subTest(case=row["case_id"], log_level=level):
                         subprocess.run([
                             "gcc", "-std=gnu11", "-fsyntax-only", "-Wall", "-Wextra", "-Werror",
+                            *(["-DHPU_DUAL"] if dual else []),
                             f"-DHPU_LOG_LEVEL={level}", f"-DDEGREE={row['degree']}U",
                             f"-DLEVEL={row['level']}U", "-I" + str(include),
                             "-I" + str(ROOT / "include"), str(ROOT / row["source"])],

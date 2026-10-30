@@ -61,7 +61,11 @@ enum { MODE_U = 0, MODE_S, MODE_H, MODE_M };
 void __am_machine_timer_config(uintptr_t compare_address, uintptr_t interval);
 void __am_machine_timer_interval(uintptr_t interval);
 /* 非预期机器异常的原始现场，可由仿真器/调试器读取。 */
+#ifdef HPU_DUAL
+extern volatile uintptr_t __am_machine_trap_fault[6]; /* two independent records */
+#else
 extern volatile uintptr_t __am_machine_trap_fault[3]; /* mepc、mcause、mtval */
+#endif
 #endif
 #endif
 

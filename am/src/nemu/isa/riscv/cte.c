@@ -1,13 +1,14 @@
 #include <am.h>
 #include <riscv.h>
 #include <klib.h>
+#include <hpu_dual.h>
 
 // static _Context* (*user_handler)(_Event, _Context*) = NULL;
-static _Context* (*custom_soft_handler)(_Event, _Context*) = NULL;
-static _Context* (*custom_timer_handler)(_Event, _Context*) = NULL;
-static _Context* (*custom_external_handler)(_Event, _Context*) = NULL;
-static _Context* (*custom_secall_handler)(_Event, _Context*) = NULL;
-static int cte_initialized;
+static HPU_TLS _Context* (*custom_soft_handler)(_Event, _Context*) = NULL;
+static HPU_TLS _Context* (*custom_timer_handler)(_Event, _Context*) = NULL;
+static HPU_TLS _Context* (*custom_external_handler)(_Event, _Context*) = NULL;
+static HPU_TLS _Context* (*custom_secall_handler)(_Event, _Context*) = NULL;
+static HPU_TLS int cte_initialized;
 
 #if __riscv_xlen == 64
 /* 只有这个固定入口允许S态请求M态重新武装外部中断。 */
@@ -19,8 +20,8 @@ void __am_switch(_Context *c);
 
 #define INTR_BIT (1ul << (sizeof(uintptr_t) * 8 - 1))
 
-_Context* (*interrupt_handler[INTERRUPT_CAUSE_SIZE])(_Event *ev, _Context *c);
-_Context* (*exception_handler[EXCEPTION_CAUSE_SIZE])(_Event *ev, _Context *c);
+HPU_TLS _Context* (*interrupt_handler[INTERRUPT_CAUSE_SIZE])(_Event *ev, _Context *c);
+HPU_TLS _Context* (*exception_handler[EXCEPTION_CAUSE_SIZE])(_Event *ev, _Context *c);
 /*
  * default handler for all possible irqs
  * just panic

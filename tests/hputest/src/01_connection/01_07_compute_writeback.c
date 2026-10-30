@@ -40,7 +40,7 @@ int main(void) {
            seed, LINE_A, LINE_B, POLY_WORDS, MOD_Q0,
            (unsigned long)MEM_BASE, WINDOW_LINES);
     int rc;
-    static uint32_t golden[POLY_WORDS];
+    static HPU_TLS uint32_t golden[POLY_WORDS];
 
     if (v2_prepare(0U, MOD_Q0, MOD_Q1) != 0) return failure(__LINE__, phase);
     for (unsigned word = 0U; word < POLY_WORDS; ++word) {
@@ -84,6 +84,9 @@ int main(void) {
     LOG_DEBUG("[HPU][ISSUE] mod_line=%u context=0 A=%u B=%u words=%u q=%u -> "
            "PADD p2,p0,p1 -> DSTORE OUT=%u -> PFREE p0/p1/p4 -> PSYNC\n",
            LINE_MOD, LINE_A, LINE_B, POLY_WORDS, MOD_Q0, LINE_OUT);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     rc = dload_mod(LINE_MOD, 1U);
     if (rc != 0) return failure(__LINE__, phase);
     /* 硬件维护模表 DLOAD 与 PMODLD 的依赖，程序内部不插入 PSYNC。 */

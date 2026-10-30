@@ -18,9 +18,14 @@
 #define TIMEOUT 20000000U
 #endif
 
+#ifdef HPU_DUAL
+#define PLIC_SOURCE         (257U + hpu_dual_hart)
+#define PLIC_CONTEXT_S      (1U + 2U * hpu_dual_hart)
+#else
 #define PLIC_SOURCE         257U
-#define PLIC_PRIORITY_INDEX (PLIC_SOURCE - 1U)
 #define PLIC_CONTEXT_S      1U
+#endif
+#define PLIC_PRIORITY_INDEX (PLIC_SOURCE - 1U)
 #define SIE_SEIE            (UINT64_C(1) << 9U)
 
 /* 与 AM 的 plic_init() 共用平台地址，不在用例层另设 PLIC 基址。 */
@@ -72,13 +77,13 @@ static void hpu_plic_disable(void) {
 }
 
 /* 初始化/重新准备后由中断处理函数写，主程序仅轮询完成标志。 */
-static volatile uint32_t irq_done;
-static volatile uint32_t irq_error;
-static uint32_t irq_cte_attempted;
-static uint32_t irq_cte_ready;
-static volatile uint32_t irq_opened;
-static volatile uint32_t irq_events;
-static volatile uint32_t irq_handlers;
+static HPU_TLS volatile uint32_t irq_done;
+static HPU_TLS volatile uint32_t irq_error;
+static HPU_TLS uint32_t irq_cte_attempted;
+static HPU_TLS uint32_t irq_cte_ready;
+static HPU_TLS volatile uint32_t irq_opened;
+static HPU_TLS volatile uint32_t irq_events;
+static HPU_TLS volatile uint32_t irq_handlers;
 
 enum {
     IRQ_BAD_EVENT = 1U,
@@ -90,14 +95,14 @@ enum {
 };
 
 /* ISR 内不调用 printf；只保存已经读到的现场，由 irq_wait() 在失败后输出。 */
-static volatile uint32_t irq_handler_seen;
-static volatile int irq_last_event;
-static volatile uint32_t irq_last_claim;
-static volatile uint32_t irq_last_level;
-static volatile uint32_t irq_last_status;
-static volatile uint32_t irq_last_fault;
-static volatile uint32_t irq_clear_last;
-static volatile uint32_t irq_clear_polls;
+static HPU_TLS volatile uint32_t irq_handler_seen;
+static HPU_TLS volatile int irq_last_event;
+static HPU_TLS volatile uint32_t irq_last_claim;
+static HPU_TLS volatile uint32_t irq_last_level;
+static HPU_TLS volatile uint32_t irq_last_status;
+static HPU_TLS volatile uint32_t irq_last_fault;
+static HPU_TLS volatile uint32_t irq_clear_last;
+static HPU_TLS volatile uint32_t irq_clear_polls;
 
 static void irq_reset_round(void) {
     irq_done = 0U;
@@ -190,7 +195,9 @@ int irq_open(void) {
 
     _intr_write(0);
     /* HPU中断用例只观察外部中断，禁止CTE同时打开定时器中断。 */
+#ifndef HPU_DUAL
     g_config_disable_timer = 1;
+#endif /* dual boot publishes this once, before either hart enters main. */
     /* 首次CTE会从M降到S；close不升回M，任何后续open都不能重走M态CSR初始化。
      * 即使首次CTE返回失败，也不重试可能已部分降权的一次性路径。 */
     if (irq_cte_attempted == 0U) {

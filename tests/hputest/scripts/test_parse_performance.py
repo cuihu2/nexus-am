@@ -30,7 +30,7 @@ class ParsePerformanceTests(unittest.TestCase):
 
     def read(self, content):
         self.log.write_text(content)
-        return parse([self.log], self.catalog, REVISION)
+        return parse([self.log], self.catalog, REVISION, mode="single")
 
     def test_multiple_rounds_keep_variants_separate_and_compare_means(self):
         samples = self.read("UART start\n[HPU][NEWAPI-PERF][START] not timed\n" + record() + record(start=200, end=320, cycles=120) +
@@ -111,7 +111,7 @@ class ParsePerformanceTests(unittest.TestCase):
         self.log.write_text(record())
         output = self.directory / "result"
         subprocess.run([sys.executable, str(ROOT / "scripts/parse_performance.py"), str(self.log),
-                        "--output", str(output), "--revision", REVISION], check=True,
+                        "--output", str(output), "--revision", REVISION, "--mode", "single"], check=True,
                        stdout=subprocess.PIPE, text=True)
         with (output / "summary.csv").open() as stream:
             rows = list(csv.DictReader(stream))
@@ -124,6 +124,15 @@ class ParsePerformanceTests(unittest.TestCase):
             sample = next(csv.DictReader(stream))
         self.assertEqual(sample["log"], str(self.log))
         self.assertEqual(sample["completion"], "plic_irq")
+
+    def test_single_mode_cannot_silently_consume_dual_records(self):
+        with self.assertRaisesRegex(ValueError, "requires --mode dual"):
+            self.read("[DUAL][hart=0] " + record())
+
+    def test_default_mode_rejects_a_standalone_single_hart_performance_record(self):
+        self.log.write_text(record())
+        with self.assertRaisesRegex(ValueError, "unprefixed single-hart"):
+            parse([self.log], self.catalog, REVISION)
 
 
 if __name__ == "__main__":

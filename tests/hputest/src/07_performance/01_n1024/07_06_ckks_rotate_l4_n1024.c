@@ -20,7 +20,7 @@ int main(void) {
     uint64_t cycle_start, cycle_end;
     _Static_assert(DEGREE == 1024U, "wrong performance degree");
     _Static_assert(LEVEL == 4U, "wrong performance input level");
-    _Static_assert(MEM_BASE == UINT64_C(0x90000000), "wrong performance DDR base");
+    _Static_assert(MEM_BASE_CONSTANT == UINT64_C(0x90000000), "wrong performance DDR base");
 
     perf_cycle_enable();
     LOG_EVENT("[HPU][NEWAPI-PERF][START] case=%s variant=%s N=%u level=%u inst=%u dma=%u completion=plic_irq\n",
@@ -71,10 +71,24 @@ int main(void) {
 
     /* 此窗口内不打印、不准备数据、不重复参数检查；指令含最终PSYNC。 */
     phase_mark(PHASE_ISSUE);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) {
+        irq_close();
+        return case_fail_at(__FILE__, __LINE__);
+    }
+#endif
     cycle_start = perf_cycle_read();
     rc = hpu_run_frontend_ckks_rotate_l4_n1024();
     if (rc == 0) wait_rc = performance_wait();
     cycle_end = perf_cycle_read();
+#ifdef HPU_DUAL
+    if (hpu_dual_program_done(cycle_start, cycle_end) != 0) {
+        irq_close();
+        workload_trace.cycle_start = cycle_start;
+        workload_trace.cycle_end = cycle_end;
+        return case_fail_at(__FILE__, __LINE__);
+    }
+#endif
     irq_close();
     /* 停表后才保存端点，静默版也能从workload_trace读取。 */
     workload_trace.cycle_start = cycle_start;
@@ -110,9 +124,9 @@ int main(void) {
 
     /* golden和guard全部通过后统一输出；静默版保留端点但不输出UART。 */
     LOG_EVENT("[HPU][NEWAPI-PERF] case=%s variant=%s N=%u level=%u "
-              "metric=issue_to_irq_done_v1 completion=plic_irq start=%lu end=%lu cycles=%lu verified=1\n",
+              "metric=issue_to_irq_done_v1 completion=plic_irq start=%lu end=%lu cycles=%lu verified=1" HPU_DUAL_LANE_FORMAT "\n",
               CASE_ID, SCHEDULE_PROFILE, DEGREE, LEVEL,
               (unsigned long)cycle_start, (unsigned long)cycle_end,
-              (unsigned long)(cycle_end - cycle_start));
+              (unsigned long)(cycle_end - cycle_start) HPU_DUAL_LANE_ARGUMENT);
     return case_pass();
 }

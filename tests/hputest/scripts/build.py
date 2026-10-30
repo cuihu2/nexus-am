@@ -5,6 +5,7 @@ import struct
 import subprocess
 
 from import_package import require
+import dual_contract as dual
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -66,6 +67,8 @@ def build_case(args, spec, data, meta, mode):
     if mode == "silent":
         run(["python3", args.am_home / "tests/hputest/scripts/verify-silent-elf.py",
              "--elf", str(binary) + ".elf", "--cross-compile", args.cross])
+    if dual.is_dual(args.arch):
+        dual.verify_elf(Path(str(binary) + ".elf"), args.cross, meta)
     return {**meta, "mode": mode, "wait_cycle_budget": args.wait_cycles,
             "elf_instruction_words_verified": True,
             "elf": str((case_dir / (spec["case_id"] + ".elf")).relative_to(args.output / "artifact"))}

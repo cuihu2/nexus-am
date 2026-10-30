@@ -1,2 +1,2 @@
 #include <hpu/trace.h>
-volatile struct hpu_trace_record application_trace;
+HPU_TLS volatile struct hpu_trace_record application_trace;

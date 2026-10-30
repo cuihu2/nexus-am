@@ -11,6 +11,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import dual_contract as dual
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,6 +93,8 @@ def build_case(args, row, allowed):
         subprocess.run([args.cross + "strip", "--strip-debug", str(binary) + ".elf"],
                        check=True, stdout=stream, stderr=subprocess.STDOUT)
     count = verify_elf(Path(str(binary) + ".elf"), args.cross, allowed)
+    if dual.is_dual(args.arch):
+        dual.verify_elf(Path(str(binary) + ".elf"), args.cross)
     if getattr(args, "log_level", 1) == 0:
         subprocess.run([sys.executable, ROOT / "scripts/verify-silent-elf.py", "--elf", str(binary) + ".elf",
                         "--cross-compile", args.cross], check=True)
@@ -110,7 +113,7 @@ def main():
         parser.add_argument("--" + name, required=name != "generated", type=lambda value: Path(value).resolve())
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--cross", default=os.environ.get("CROSS_COMPILE", "riscv64-linux-gnu-"))
-    parser.add_argument("--arch", default="riscv64-xs", choices=["riscv64-xs"])
+    parser.add_argument("--arch", default=dual.DUAL_ARCH, choices=[dual.SINGLE_ARCH, dual.DUAL_ARCH])
     parser.add_argument("--log-level", type=int, choices=(0, 1), default=1)
     args = parser.parse_args()
     require(args.jobs > 0, "jobs必须为正整数")

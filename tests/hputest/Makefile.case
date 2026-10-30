@@ -22,6 +22,10 @@ endif
 
 TEST_ROOT := $(CURDIR)
 export LINKNAN_HPU_IT := 1
+ifeq ($(ARCH),riscv64-xs-hpu-dual)
+# AM从mainargs读取当前case标签；不把case字符串烘入共享双核AM代码。
+export mainargs := $(CASE_ID)
+endif
 INLINE_ASM_ROOT ?= $(TEST_ROOT)/third_party/inline-asm
 HPU_GENERATED_ROOT ?= $(TEST_ROOT)/build/generated
 HPU_DUMP_RESULTS ?= 0

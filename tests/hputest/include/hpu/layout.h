@@ -3,12 +3,18 @@
 
 #include <hpu/inline_asm_mm_delivery.h>
 #include <stdint.h>
+#include <hpu/dual.h>
 
 /* 大规模用例单独选择高地址窗口，避免ELF内嵌镜像与运行时DDR数据重叠。 */
 #ifndef HPU_CASE_MEM_BASE
 #define HPU_CASE_MEM_BASE UINT64_C(0x87000000)
 #endif
+#define MEM_BASE_CONSTANT HPU_CASE_MEM_BASE
+#ifdef HPU_DUAL
+#define MEM_BASE          hpu_dual_mem_base(MEM_BASE_CONSTANT)
+#else
 #define MEM_BASE          HPU_CASE_MEM_BASE
+#endif
 #define SMOKE_LINES       256U
 #define LINE_BYTES        256U
 #define WORDS_PER_LINE    64U

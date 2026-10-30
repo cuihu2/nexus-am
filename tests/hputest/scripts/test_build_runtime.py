@@ -64,6 +64,11 @@ class RuntimeBuildTests(unittest.TestCase):
         self.assertTrue(all(row["elf"].endswith(".elf") and row["bin"].endswith(".bin") for row in rows))
         self.assertEqual(run.call_count, 1)
         self.assertIn("--check-tree", run.call_args.args[0])
+        self.assertEqual(Path(run.call_args.args[0][-1]).name, "hpu-dual.zip")
+
+    def test_explicit_single_arch_keeps_the_single_hart_package(self):
+        unused_low, unused_functional, unused_perf, unused_native, run = self.invoke_main(
+            ["--arch", "riscv64-xs", "--case", "00_02_mmio_rw"], self.directory / "single")
         self.assertEqual(Path(run.call_args.args[0][-1]).name, "hpu.zip")
 
     def test_retired_parameters_and_old_directed_03_are_rejected_even_for_listing(self):

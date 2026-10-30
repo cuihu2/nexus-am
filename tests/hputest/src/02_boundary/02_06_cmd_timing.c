@@ -79,6 +79,9 @@ int main(void) {
     LOG_DEBUG("[HPU][ISSUE] seed_tag=0x%x mod_line=%u count=1 "
            "-> PMODLD context=0 repeats=8 -> PFREE p4 -> PSYNC; "
            "opcode=0x5b ready_control=needs-monitor\n", seed, LINE_MOD);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     rc = dload_mod(LINE_MOD, 1U);
     if (rc != 0) return failure(__LINE__, phase);
     /* 硬件维护模表 DLOAD 与 PMODLD 的依赖，程序内部不插入 PSYNC。 */

@@ -1,8 +1,8 @@
-# HPU IT用例
+# 双HPU IT实验用例
 
-活动源码、依赖和构建只保留本目录一份。[cases.tsv](cases.tsv)是唯一清单。默认交付一个`hpu.zip`，按00～07分组，只含ELF和BIN；源码和完整指令直接在GitHub本目录查看。
+独立分支`1030-dual-hpu-it`沿用单核基线`631f9970`的[cases.tsv](cases.tsv)，默认109项、另6项API诊断，编号和参数不变。每个ELF同时在CPU0→HPU0、CPU1→HPU1运行独立完整任务，默认交付一个`hpu-dual.zip`，按00～07分组，只含ELF和BIN。不是把单个算子图切分给两核。master的单核/profiling版本不受影响，完整契约见[双核说明](docs/DUAL_HPU.md)。
 
-inline-asm固定在[producer.json](producer.json)：`feature/operator-resource-management@cfee951`，包含系数/在线因子布局修复，不修改RTL。
+inline-asm固定在[producer.json](producer.json)：`cfee951`，与交接的非预加载单核对照相同，不改编码器、算术序列、对象分配或golden。07保持端到端`issue_to_irq_done_v1`，不使用另一个分支的`execution_window_irq_v1`预加载口径，不修改RTL。
 
 ## 当前分组
 
@@ -53,6 +53,8 @@ make -C tests/hputest silent OUTPUT_ROOT=/disk/hpu/silent
 ```
 
 每次使用新磁盘目录。失败任务仅在源码、清单、参数相同条件下用`RESUME=1`恢复；不能混用旧缓存。`VARIANT=noopt`只影响07，默认optimized。`WAIT_CYCLES`是软件完成等待预算，不等于仿真器的总cycle上限。
+
+本分支默认`ARCH=riscv64-xs-hpu-dual`，同一个ELF供两个hart共同加载；不要给两个hart各自加载不同的二进制。显式`ARCH=riscv64-xs`仍可构建单核对照，AM/klib使用不同架构归档。双核下必须等leader的`[DUAL][hart=0] [PASS] ... both_harts_checked=1`及仿真成功退出，单独某一路原`[PASS]`不能算整体通过。`00_01`仍为hold，`00_11`仍故意失败，不改期望来制造通过。
 
 ## 验证边界
 

@@ -8,9 +8,9 @@
 #error "HPU UART reporting requires a 64-bit long (RV64 or 64-bit host)"
 #endif
 
-static const char *current_case;
-static unsigned current_round;
-static unsigned next_block;
+static HPU_TLS const char *current_case;
+static HPU_TLS unsigned current_round;
+static HPU_TLS unsigned next_block;
 
 static int valid_name(const char *text) {
     if (text == NULL || *text == '\0') return 0;

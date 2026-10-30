@@ -78,6 +78,9 @@ int main(void) {
     phase = "busy-state-transition";
     LOG_DEBUG("[HPU][ISSUE] DLOAD p0 A=%u -> DSTORE p0 OUT=%u count=%u -> PSYNC; "
            "expected=busy-observed,then-idle-and-IRQ\n", LINE_A, LINE_OUT, POLY_LINES);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     rc = dload(P0, LINE_A, POLY_LINES);
     if (rc != 0) return failure(__LINE__, phase);
     rc = dstore_release(P0, LINE_OUT, POLY_LINES);

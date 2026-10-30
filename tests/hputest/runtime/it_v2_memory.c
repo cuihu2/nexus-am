@@ -9,9 +9,9 @@ extern const uint32_t RNS_A[POLY_WORDS];
 extern const uint32_t RNS_B[POLY_WORDS];
 
 /* 位于 CPU 的 BSS，不放进供 HPU DMA 访问的 0x87000000 窗口。 */
-static uint32_t shadow[WINDOW_WORDS];
-static unsigned char output_allowed[WINDOW_LINES];
-static int prepared;
+static HPU_TLS uint32_t shadow[WINDOW_WORDS];
+static HPU_TLS unsigned char output_allowed[WINDOW_LINES];
+static HPU_TLS int prepared;
 
 static int word_range(const char *operation, unsigned line, unsigned words) {
     if (!prepared || line >= WINDOW_LINES || words == 0U ||

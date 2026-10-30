@@ -1,7 +1,7 @@
 #include <workload.h>
 #include <hpu/log.h>
 
-volatile struct workload_progress workload_trace;
+HPU_TLS volatile struct workload_progress workload_trace;
 
 void phase_mark(unsigned phase) {
     workload_trace.phase = phase;

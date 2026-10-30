@@ -3,13 +3,31 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <hpu/dual.h>
 
 #ifndef MEM_BASE
 #define MEM_BASE UINT64_C(0x87000000)
 #endif
+#if MEM_BASE == UINT64_C(0x87000000)
+#define MEM_BASE_CONSTANT UINT64_C(0x87000000)
+#elif MEM_BASE == UINT64_C(0x90000000)
+#define MEM_BASE_CONSTANT UINT64_C(0x90000000)
+#elif !defined(HPU_DUAL)
+#define MEM_BASE_CONSTANT MEM_BASE
+#else
+#error "dual native DDR base must be 0x87000000 or 0x90000000"
+#endif
+#ifdef HPU_DUAL
+#undef MEM_BASE
+#define MEM_BASE hpu_dual_mem_base(MEM_BASE_CONSTANT)
+#endif
 #define LINE_BYTES 256U
 #define LINE_WORDS 64U
+#ifdef HPU_DUAL
+#define CSR_BASE (UINT64_C(0x08000000) + (uint64_t)hpu_dual_hart * UINT64_C(0x1000))
+#else
 #define CSR_BASE UINT64_C(0x08000000)
+#endif
 #define CSR_BASE_LO (CSR_BASE + 0x00U)
 #define CSR_BASE_HI (CSR_BASE + 0x04U)
 #define CSR_SIZE_LO (CSR_BASE + 0x08U)

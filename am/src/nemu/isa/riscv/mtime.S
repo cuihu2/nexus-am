@@ -83,6 +83,15 @@ end_of_intr:
 unexpected_machine_trap:
         # 原样记录mepc/mcause/mtval后失败退出；绝不随意把mepc加4继续执行。
         la a1, __am_machine_trap_fault
+#ifdef HPU_DUAL
+        csrr a2, mhartid
+        li a3, 2
+        bgeu a2, a3, dual_machine_fail
+        slli a3, a2, 1
+        add a2, a2, a3
+        slli a2, a2, 3
+        add a1, a1, a2
+#endif
         csrr a2, mepc
         sd a2, 0(a1)
         csrr a2, mcause
@@ -91,8 +100,20 @@ unexpected_machine_trap:
         sd a2, 16(a1)
         # _halt的终止指令若在真机上也触发trap，保存区仍必须有效。
         csrw mscratch, a0
+#ifdef HPU_DUAL
+dual_machine_fail:
+        # Publish abort without touching a possibly faulting C stack/TLS.
+        la a1, hpu_dual_abort_code
+        li a2, 2
+        sw a2, 0(a1)
+        fence rw, rw
+        li a0, 2
+        .word 0x0005006b
+        j dual_machine_fail
+#else
         li a0, 2
         tail _halt
+#endif
 
 .globl __am_irq_rearm
 .align 2

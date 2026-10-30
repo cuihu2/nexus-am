@@ -68,6 +68,9 @@ int main(void) {
 
         LOG_DEBUG("[HPU][STING-STR001][ISSUE] round=%u DLOAD p%u -> "
                "DSTORE release p%u -> terminal PSYNC\n", round, object, object);
+#ifdef HPU_DUAL
+        if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
         if (dload(object, source_line, POLY_LINES) != 0)
             return failure(__LINE__, "dload");
         if (dstore_release(object, output_line, POLY_LINES) != 0)

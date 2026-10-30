@@ -63,6 +63,12 @@ int main(void) {
 
     /* 4. 只调用本例的具体程序；完整指令序列在同名.asm。 */
     phase_mark(PHASE_ISSUE);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) {
+        irq_close();
+        return case_fail_at(__FILE__, __LINE__);
+    }
+#endif
     const int program_rc = hpu_run_instruction_pfree_l4_n1024();
     if (program_rc != 0) {
         irq_close();

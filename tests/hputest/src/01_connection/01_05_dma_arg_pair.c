@@ -80,6 +80,9 @@ int main(void) {
     LOG_DEBUG("[HPU][ISSUE] DLOAD p0 A=%u, p1 B=%u -> DSTORE p0 OUT=%u, "
            "p1 OUT_B=%u count=%u -> PSYNC; physical_opcode=0x2b\n",
            LINE_A, LINE_B, LINE_OUT, LINE_OUT_B, POLY_LINES);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     rc = dload(P0, LINE_A, POLY_LINES);
     if (rc != 0) return failure(__LINE__, phase);
     rc = dload(P1, LINE_B, POLY_LINES);

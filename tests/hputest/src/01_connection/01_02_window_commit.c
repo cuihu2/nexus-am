@@ -111,6 +111,9 @@ int main(void) {
     LOG_DEBUG("[HPU][ISSUE] DLOAD p0 relative_line=0 count=1 -> "
            "DSTORE p0 relative_line=64 physical_line=%u -> PSYNC\n",
            WINDOW_B_OFFSET + 64U);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     rc = dload(P0, 0U, 1U);
     if (rc != 0) return failure(__LINE__, phase);
     rc = dstore_release(P0, 64U, 1U);

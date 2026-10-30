@@ -64,6 +64,9 @@ int main(void) {
 
     LOG_DEBUG("[HPU][STR006][ISSUE] DLOAD mod -> "
            "(PMODLD + 128 CPU xorshift) x8 -> PFREE mod -> terminal PSYNC\n");
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     if (dload_mod(LINE_MOD, 1U) != 0)
         return failure(__LINE__, "dload-mod");
     for (unsigned command = 0U; command < 8U; ++command) {

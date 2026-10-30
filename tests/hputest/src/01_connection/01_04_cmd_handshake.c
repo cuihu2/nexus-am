@@ -78,6 +78,9 @@ int main(void) {
     phase = "configuration-command";
     LOG_DEBUG("[HPU][ISSUE] DLOAD mod p4 line=%u count=1 -> PMODLD context=0 "
            "-> PFREE p4 -> PSYNC; cmd_kind=0 physical_opcode=0x5b\n", LINE_MOD);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     rc = dload_mod(LINE_MOD, 1U);
     if (rc != 0) return failure(__LINE__, phase);
     /* 硬件维护模表 DLOAD 与 PMODLD 的依赖，程序内部不插入 PSYNC。 */

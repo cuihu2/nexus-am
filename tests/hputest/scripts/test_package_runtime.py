@@ -74,6 +74,19 @@ class RuntimePackageTests(unittest.TestCase):
             self.package([row])
         self.assertFalse(self.output.exists())
 
+    def test_dual_short_archive_name_is_allowed_but_other_names_are_rejected(self):
+        row = self.case()
+        self.output = self.output.with_name("hpu-dual.zip")
+        archive, count = self.package([row])
+        self.assertEqual((archive.name, count), ("hpu-dual.zip", 1))
+        with zipfile.ZipFile(archive) as zipped:
+            self.assertEqual(set(zipped.namelist()), {"00/00_01_probe.elf", "00/00_01_probe.bin"})
+        for name in ("hpu_dual.zip", "hpu-dual-v2.zip", "other.zip", "hpu.zip.source.zip"):
+            target = self.output.with_name(name)
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "must be named hpu.zip or hpu-dual.zip"):
+                runtime.package_runtime(self.catalog, self.roots, target)
+            self.assertFalse(target.exists())
+
     def test_duplicate_case_is_rejected(self):
         row = self.case()
         with self.assertRaisesRegex(ValueError, "duplicate runtime case"):

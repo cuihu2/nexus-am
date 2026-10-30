@@ -12,13 +12,13 @@ extern uint64_t progress_host_cycle(void);
 extern const char __am_mainargs;
 #endif
 
-static unsigned total_subcases;
-static unsigned selected_subcase;
-static int selected_all;
-static int started;
+static HPU_TLS unsigned total_subcases;
+static HPU_TLS unsigned selected_subcase;
+static HPU_TLS int selected_all;
+static HPU_TLS int started;
 #if HPU_LOG_LEVEL == 2
-static uint64_t previous_cycle;
-static const char *previous_phase;
+static HPU_TLS uint64_t previous_cycle;
+static HPU_TLS const char *previous_phase;
 #endif
 
 static const char *mainargs(void) {

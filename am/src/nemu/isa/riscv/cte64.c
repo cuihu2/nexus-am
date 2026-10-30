@@ -1,6 +1,7 @@
 #include <riscv.h>
 #include <nemu.h>
 #include <stddef.h>
+#include <hpu_dual.h>
 extern void __am_timervec(void);
 
 #if defined(__ARCH_RISCV64_XS) && defined(LINKNAN_HPU_IT)
@@ -8,13 +9,17 @@ extern void __am_timervec(void);
 #endif
 
 /* 前两项供timer使用，后三项供所有机器trap保存a1/a2/a3。 */
-static struct {
+static HPU_TLS struct {
   uintptr_t compare_address;
   uintptr_t interval;
   uintptr_t saved[3];
 } machine_trap_context __attribute__((aligned(16)));
 
+#ifdef HPU_DUAL
+volatile uintptr_t __am_machine_trap_fault[6];
+#else
 volatile uintptr_t __am_machine_trap_fault[3];
+#endif
 
 _Static_assert(sizeof(uintptr_t) == 8, "mtime.S使用RV64保存区布局");
 _Static_assert(offsetof(typeof(machine_trap_context), saved) == 16,
@@ -93,7 +98,9 @@ void __am_init_cte64() {
   }
 #if defined(__ARCH_RISCV64_XS) && defined(LINKNAN_HPU_IT)
   /* Initialize the PLIC while still in M-mode and before enabling MEIE. */
+#ifndef HPU_DUAL
   plic_init(PLIC_NUM_SOURCES, PLIC_NUM_CONTEXTS);
+#endif /* dual boot initializes the shared PLIC once, before either main. */
 #endif
   init_eip();
 

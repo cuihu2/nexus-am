@@ -103,6 +103,12 @@ int main(void) {
      * 模表 DLOAD 与 PMODLD 的依赖由硬件维护，只在程序末尾发出一次 PSYNC。
      */
     LOG_DEBUG("[HPU][08][PHASE] issue MM: mod DLOAD -> PMODLD -> input DLOAD -> PMUL -> DSTORE -> PSYNC\n");
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) {
+        irq_close();
+        return case_fail(__FILE__, __LINE__);
+    }
+#endif
     rc = hpu_program_mm(spans, HPU_PROGRAM_MM_DMA_COUNT);
     if (rc != 0) {
         irq_close();

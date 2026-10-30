@@ -16,6 +16,9 @@ endif
 
 ROOT := $(CURDIR)
 export LINKNAN_HPU_IT := 1
+ifeq ($(ARCH),riscv64-xs-hpu-dual)
+export mainargs := $(CASE_ID)
+endif
 BASELINE := $(AM_HOME)/tests/hputest
 NAME := $(CASE_ID)
 # Keep per-case paths local to this make process. Command-line variables are

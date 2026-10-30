@@ -1,8 +1,8 @@
-name: build HPU
+name: build dual HPU
 
 on:
   push:
-    branches: [master]
+    branches: [1030-dual-hpu-it]
     paths:
       - 'tests/hputest/**'
       - 'tests/hpu_frontend_workload/**'
@@ -12,7 +12,7 @@ on:
       - '.github/workflows/build-hpu.yml'
       - '.gitmodules'
   pull_request:
-    branches: [master]
+    branches: [1030-dual-hpu-it]
     paths:
       - 'tests/hputest/**'
       - 'tests/hpu_frontend_workload/**'
@@ -56,12 +56,12 @@ jobs:
             --report "$HPU_OUTPUT/source-audit.tsv"
       # One sequential builder reuses the native producer and shared AM libraries.
       # Its explicit catalog excludes source, golden data, disassembly and extra variants.
-      - name: Build groups 00 to 07 (ELF and BIN)
+      - name: Build dual groups 00 to 07 (ELF and BIN)
         run: |
           python3 tests/hputest/scripts/build-runtime.py \
             --am-home "$GITHUB_WORKSPACE" \
             --producer "$GITHUB_WORKSPACE/tests/hputest/third_party/inline-asm" \
-            --output "$HPU_OUTPUT" --jobs 4
+            --output "$HPU_OUTPUT" --arch riscv64-xs-hpu-dual --jobs 4
       - name: Check that only catalog runtime files can be uploaded
         run: |
           python3 tests/hputest/scripts/package-runtime.py \
@@ -70,7 +70,7 @@ jobs:
       - name: Upload the single runtime package
         uses: actions/upload-artifact@v7
         with:
-          name: hpu
+          name: hpu-dual
           path: |
             ${{ env.HPU_OUTPUT }}/runtime/**/*.elf
             ${{ env.HPU_OUTPUT }}/runtime/**/*.bin

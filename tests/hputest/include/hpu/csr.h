@@ -3,7 +3,12 @@
 
 #include <hpu/layout.h>
 
+#include <hpu/dual.h>
+#ifdef HPU_DUAL
+#define CSR_BASE (UINT64_C(0x08000000) + (uint64_t)hpu_dual_hart * UINT64_C(0x1000))
+#else
 #define CSR_BASE    UINT64_C(0x08000000)
+#endif
 #define CSR_BASE_LO (CSR_BASE + UINT64_C(0x00))
 #define CSR_BASE_HI (CSR_BASE + UINT64_C(0x04))
 #define CSR_SIZE_LO (CSR_BASE + UINT64_C(0x08))

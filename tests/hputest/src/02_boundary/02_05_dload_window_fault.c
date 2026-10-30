@@ -84,6 +84,9 @@ int main(void) {
     LOG_DEBUG("[HPU][NEGATIVE] DLOAD p0 line=%u count=1 window=[0,%u) "
            "expected_fault=0x%x mask=0x%x\n", WINDOW_LINES, WINDOW_LINES,
            expected_fault, FAULT_VALID | FAULT_IS_LOAD | FAULT_OBJECT_MASK);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     raw_dload_p0(WINDOW_LINES, 1U);
     for (timeout = 0U; timeout < TIMEOUT; ++timeout) {
         fault = csr_read(CSR_FAULT);

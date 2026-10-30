@@ -61,6 +61,9 @@ int main(void) {
 
     LOG_DEBUG("[HPU][STR002][ISSUE] DLOAD mod -> PMODLD(0) x9 -> "
            "PFREE mod -> PSYNC; no printf inside the nine-command burst\n");
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     if (dload_mod(LINE_MOD, 1U) != 0)
         return failure(__LINE__, "dload-mod");
     /* 只在发令前打印，避免串口开销在九条命令之间人为排空队列。 */

@@ -90,7 +90,53 @@ def gcc13_counter_cfg():
     return main + "00002000 <hpu_validate_probe>:" + helpers
 
 
+def dual_main_cfg(spill=False):
+    """两hart/TLS地址和GCC返回值spill的合成CFG，不执行HPU。"""
+    steps = ["jal 2000 <hpu_validate_probe>", "bnez a0,@fail",
+             "jal 2600 <irq_reset_events>", "bnez a0,@fail", "jal 2700 <irq_open>", "bnez a0,@fail",
+             "jal 2800 <irq_event_count>", "bnez a0,@fail", "jal 2900 <irq_handler_count>", "bnez a0,@fail",
+             "jal 2a00 <hpu_dual_issue_barrier>"]
+    steps += ["sd a0,8(sp)", "ld a0,8(sp)"] if spill else []
+    steps += ["bnez a0,@fail", "jal 2100 <perf_cycle_read>",
+              "sd a0,16(sp)" if spill else "mv s0,a0", "jal 2200 <hpu_run_probe>", "bnez a0,@fail",
+              "jal 2300 <performance_wait>", "jal 2100 <perf_cycle_read>",
+              "sd a0,24(sp)" if spill else "mv s1,a0",
+              "ld a0,16(sp)" if spill else "mv a0,s0", "ld a1,24(sp)" if spill else "mv a1,s1",
+              "jal 2b00 <hpu_dual_program_done>", "bnez a0,@fail", "jal 2c00 <irq_close>",
+              "jal 2800 <irq_event_count>", "li s2,1", "bne a0,s2,@fail",
+              "jal 2900 <irq_handler_count>", "bne a0,s2,@fail",
+              "lui a5,0", "add a5,a5,tp", "lwu a5,4(a5)", "slli a5,a5,12",
+              "lui s3,0x8000", "add s3,s3,a5", "lwu a5,28(s3)", "lwu a5,20(s3)", "lwu a5,24(s3)",
+              "jal 2400 <check_results>", "jal 2500 <check_memory>", "j 3100 <case_pass>",
+              "fail:", "j 3000 <case_fail>"]
+    fail = 0x1000 + 4 * steps.index("fail:")
+    lines, cursor = [], 0x1000
+    for operation in steps:
+        if operation == "fail:":
+            continue
+        operation = operation.replace("@fail", f"{fail:x} <main+0x{fail-0x1000:x}>")
+        lines.append(f"    {cursor:x}: 00000013 {operation}")
+        cursor += 4
+    return "\n".join(lines)
+
+
 class TimingTests(unittest.TestCase):
+    def test_dual_barrier_done_tls_and_return_value_spills(self):
+        for spill in (False, True):
+            for hart in (0, 1):
+                with self.subTest(spill=spill, hart=hart):
+                    build.verify_success_timing(dual_main_cfg(spill), STEM, hart=hart, tls_offset=4)
+
+    def test_dual_cannot_skip_barrier_or_done_success_or_share_hart0_csr(self):
+        main = dual_main_cfg(True)
+        mutations = [main.replace("<hpu_dual_issue_barrier>", "<not_a_barrier>"),
+                     main.replace("<hpu_dual_program_done>", "<not_program_done>"),
+                     main.replace("lwu a5,4(a5)", "li a5,0"),
+                     main.replace("ld a1,24(sp)", "ld a1,16(sp)")]
+        for broken in mutations:
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                build.verify_success_timing(broken, STEM, hart=1, tls_offset=4)
+
     def test_gcc13_counter_normalization_preserves_exact_zero_and_one_checks(self):
         build.verify_timing(gcc13_counter_cfg(), STEM)
 
@@ -190,7 +236,27 @@ class TimingTests(unittest.TestCase):
             with self.subTest(broken=broken), self.assertRaisesRegex(ValueError, "wait path"):
                 build.verify_timing(broken, STEM)
 
+    def test_norelax_jr_delegate_requires_resolved_wait_target_and_real_isr(self):
+        delegated = CFG.replace("2300: 000000ef jal 2b00 <irq_poll>\n    2304: 00008067 ret",
+                                "2300: 00000317 auipc t1,0\n"
+                                "    2304: 2c830067 jr 712(t1) # 2c00 <wait_program>\n"
+                                "00002c00 <wait_program>:\n"
+                                "    2c00: 000000ef jal 2b00 <irq_poll>\n"
+                                "    2c04: 00008067 ret")
+        build.verify_timing(delegated, STEM)
+        for broken in (delegated.replace(" # 2c00 <wait_program>", ""),
+                       delegated.replace("<wait_program>", "<unknown_target>"),
+                       delegated.replace("2c00: 000000ef jal 2b00 <irq_poll>", "2c00: 00000013 nop")):
+            with self.subTest(broken=broken), self.assertRaisesRegex(ValueError, "wait path"):
+                build.verify_timing(broken, STEM)
+
     def test_actual_main_cross_compilation_keeps_irq_timing_contract(self):
+        self.compile_main_probe(False)
+
+    def test_actual_dual_main_cross_compilation_keeps_irq_timing_contract(self):
+        self.compile_main_probe(True)
+
+    def compile_main_probe(self, dual_mode):
         """只交叉编译真实main+最小链接桩，核查GCC控制流，不构建AM或声称硬件通过。"""
         compiler = shutil.which("riscv64-linux-gnu-gcc")
         if compiler is None:
@@ -208,7 +274,10 @@ class TimingTests(unittest.TestCase):
                 f'int hpu_validate_{stem}(void);\nint hpu_run_{stem}(void);\n')
             (directory / "stubs.c").write_text(
                 '#include <workload.h>\n#include <performance.h>\n#include <hpu/irq.h>\n'
-                'volatile struct workload_progress workload_trace;\n'
+                'HPU_TLS volatile struct workload_progress workload_trace;\n'
+                '#ifdef HPU_DUAL\n__thread unsigned hpu_dual_hart;\n'
+                'int hpu_dual_issue_barrier(void) {return 0;}\n'
+                'int hpu_dual_program_done(uint64_t a,uint64_t b) {(void)a;(void)b;return 0;}\n#endif\n'
                 'void perf_cycle_enable(void) {}\nuint64_t perf_cycle_read(void) { return 0; }\n'
                 'void phase_mark(unsigned p) {(void)p;}\nvoid prepare_image(void) {}\n'
                 'int clear_completion(void) {return 0;}\n'
@@ -228,16 +297,25 @@ class TimingTests(unittest.TestCase):
             am = build.ROOT.parents[1]
             source = build.ROOT / "src/07_performance/01_n1024/07_02_ckks_hadd_l4_n1024.c"
             elf = directory / "main.elf"
-            subprocess.run([compiler, "-O2", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+            command = [compiler, "-O2", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                             "-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany", "-fno-pic",
                             "-no-pie", "-nostdlib", "-static", "-fno-builtin", "-DHPU_LOG_LEVEL=0",
                             "-DMEM_BASE=0x90000000ULL", '-DARCH_H="arch/riscv64-xs.h"',
                             f"-I{directory}", f"-I{build.ROOT / 'include'}",
                             f"-I{am / 'am'}", f"-I{am / 'am/include'}",
                             f"-I{am / 'libs/klib/include'}", "-Wl,-Ttext=0x80000000", "-Wl,-e,main",
-                            str(source), str(directory / "stubs.c"), "-o", str(elf)], check=True)
+                            str(source), str(directory / "stubs.c"), "-o", str(elf)]
+            if dual_mode:
+                command += ["-DHPU_DUAL=1", "-ftls-model=local-exec", "-mno-relax", "-Wl,--no-relax"]
+            subprocess.run(command, check=True)
             text = subprocess.check_output(["riscv64-linux-gnu-objdump", "-d", str(elf)], text=True)
-            build.verify_timing(text, stem)
+            offset = None
+            if dual_mode:
+                symbols = subprocess.check_output(["riscv64-linux-gnu-readelf", "-sW", str(elf)], text=True)
+                match = re.search(r"^\s*\d+:\s+([0-9a-f]+)\s+\d+\s+TLS\s+\w+\s+\w+\s+\d+\s+hpu_dual_hart$", symbols, re.M)
+                self.assertIsNotNone(match)
+                offset = int(match[1], 16)
+            build.verify_timing(text, stem, offset)
 
 
 class BuildTests(unittest.TestCase):

@@ -79,6 +79,9 @@ int main(void) {
     fixture_poison();
     /* 打印放在发指令之前，发出后立即轮询，避免 UART 输出拖过忙阶段。 */
     LOG_DEBUG("[HPU][PHASE] DLOAD: poll STATUS busy -> idle\n");
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     rc = dload(P0, LINE_A, RNS_LINES);
     if (rc != 0) {
         LOG_ERROR("[HPU][CHECK][FAIL] stage=dload reason=issue_rejected rc=%d\n", rc);

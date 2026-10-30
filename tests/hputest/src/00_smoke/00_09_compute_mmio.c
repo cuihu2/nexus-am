@@ -59,6 +59,9 @@ int main(void) {
      * 硬件维护 DMA 依赖；程序末尾唯一的 PSYNC 产生完成电平，不配置 PLIC。
      */
     LOG_DEBUG("[HPU][09][PHASE] issue MM program; poll final PSYNC completion by MMIO\n");
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     if (hpu_program_mm(spans, HPU_PROGRAM_MM_DMA_COUNT) != 0)
         return case_fail(__FILE__, __LINE__);
 

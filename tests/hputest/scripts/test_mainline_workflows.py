@@ -46,11 +46,12 @@ class MainlineWorkflowTests(unittest.TestCase):
         text = (WORKFLOWS / RUNTIME_WORKFLOW).read_text()
         events = block(text, "on", 0)
         for event in ("push", "pull_request"):
-            self.assertEqual(inline_list(block(events, event, 2), "branches"), ["master"])
+            self.assertEqual(inline_list(block(events, event, 2), "branches"), ["1030-dual-hpu-it"])
         self.assertIn("  workflow_dispatch:", events)
         self.assertEqual(re.findall(r"^  ([\w-]+):$", block(text, "jobs", 0), re.M), ["runtime"])
         self.assertNotIn("matrix:", text)
         self.assertIn("scripts/build-runtime.py", text)
+        self.assertIn("--arch riscv64-xs-hpu-dual", text)
         self.assertNotIn("scripts/build_performance.py", text)
         self.assertNotIn("scripts/build.py", text)
 
@@ -79,7 +80,7 @@ class MainlineWorkflowTests(unittest.TestCase):
         self.assertEqual(upload_workflows, [RUNTIME_WORKFLOW])
         text = (WORKFLOWS / RUNTIME_WORKFLOW).read_text()
         self.assertEqual(text.count("uses: actions/upload-artifact@"), 1)
-        self.assertIn("          name: hpu\n", text)
+        self.assertIn("          name: hpu-dual\n", text)
         self.assertIn("${{ env.HPU_OUTPUT }}/runtime/**/*.elf", text)
         self.assertIn("${{ env.HPU_OUTPUT }}/runtime/**/*.bin", text)
         self.assertNotIn("${{ env.HPU_OUTPUT }}/hpu.zip", text)

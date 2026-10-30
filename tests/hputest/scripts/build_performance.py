@@ -6,6 +6,7 @@ import struct
 import subprocess
 
 from import_package import NTT_ABI, expected_operations, package_profile, read_json, require
+import dual_contract as dual
 
 ROOT = Path(__file__).resolve().parents[1]
 OPS = ("keyswitch", "hadd", "hmul", "reline", "modswitch", "rotate")
@@ -92,7 +93,7 @@ def disassembled_functions(text):
     return {name: "\n".join(lines) for name, lines in result.items()}
 
 
-def verify_success_timing(main, stem):
+def verify_success_timing(main, stem, hart=None, tls_offset=None):
     """逐条PASS路径证明IRQ武装、计时和ISR终态；允许失败路径提前close。"""
     wanted = ("hpu_validate_" + stem, "irq_reset_events", "irq_reset_events=0",
               "irq_open", "irq_open=0", "irq_event_count", "irq_event_count=0",
@@ -100,8 +101,15 @@ def verify_success_timing(main, stem):
               "hpu_run_" + stem, "performance_wait", "perf_cycle_read", "irq_close",
               "irq_event_count", "irq_event_count=1", "irq_handler_count", "irq_handler_count=1",
               "read:CSR_IRQ", "read:CSR_STATUS", "read:CSR_FAULT", "check_results", "check_memory")
+    if hart is not None:
+        require(hart in (0, 1) and isinstance(tls_offset, int), "missing verified dual TLS/hart identity")
+        start = wanted.index("perf_cycle_read")
+        wanted = wanted[:start] + ("hpu_dual_issue_barrier", "hpu_dual_issue_barrier=0") + wanted[start:]
+        end = wanted.index("irq_close")
+        wanted = wanted[:end] + ("hpu_dual_program_done", "hpu_dual_program_done=0") + wanted[end:]
     relevant = set(wanted)
-    csr_names = {0x0800001c: "CSR_IRQ", 0x08000014: "CSR_STATUS", 0x08000018: "CSR_FAULT"}
+    csr_offset = (hart or 0) * 0x1000
+    csr_names = {0x0800001c + csr_offset: "CSR_IRQ", 0x08000014 + csr_offset: "CSR_STATUS", 0x08000018 + csr_offset: "CSR_FAULT"}
     instructions = {}
     for line in main.splitlines():
         match = re.match(r"^\s*([0-9a-f]+):\s+[0-9a-f]{4,8}\s+([\w.]+)(?:\s+(.*))?$", line)
@@ -113,10 +121,13 @@ def verify_success_timing(main, stem):
     branches = {"beq", "bne", "blt", "bltu", "bge", "bgeu", "beqz", "bnez",
                 "bgtz", "blez", "bltz", "bgez", "bgtu", "bleu", "bgt", "ble"}
     # 常量传播只识别MMIO地址和返回值检查；不模拟CPU或放宽未知间接跳转。
-    pending, seen, passed = [(addresses[0], (), False, (("zero", 0),))], set(), 0
+    initial = {"zero": 0, "sp": 0x60000000}
+    if hart is not None:
+        initial["tp"] = 0x70000000
+    pending, seen, passed = [(addresses[0], (), False, tuple(sorted(initial.items())), ())], set(), 0
     while pending:
-        address, events, forbidden, known = pending.pop()
-        state = (address, events, forbidden, known)
+        address, events, forbidden, known, stack_items = pending.pop()
+        state = (address, events, forbidden, known, stack_items)
         if state in seen:
             continue
         seen.add(state)
@@ -126,11 +137,12 @@ def verify_success_timing(main, stem):
         destination = int(label[1], 16) if label else None
         symbol = label[2].split("+", 1)[0] if label else ""
         registers = dict(known)
+        stack = dict(stack_items)
         arguments = operands.split("#", 1)[0].replace(",", " ").split()
 
         def append_path(target, next_events=events, next_registers=None):
             values = registers if next_registers is None else next_registers
-            pending.append((target, next_events, forbidden, tuple(sorted(values.items()))))
+            pending.append((target, next_events, forbidden, tuple(sorted(values.items())), tuple(sorted(stack.items()))))
 
         def refine(left, right, equal):
             values = dict(registers)
@@ -146,7 +158,7 @@ def verify_success_timing(main, stem):
                 left, right = right, left
             if isinstance(left, tuple) and isinstance(right, int) and equal:
                 function = left[0]
-                expected = 0 if function in ("irq_open", "irq_reset_events") else (
+                expected = 0 if function in ("irq_open", "irq_reset_events", "hpu_dual_issue_barrier", "hpu_dual_program_done") else (
                     1 if path_events.count("perf_cycle_read") == 2 else 0)
                 if right == expected:
                     return path_events + (f"{function}={expected}",)
@@ -170,17 +182,24 @@ def verify_success_timing(main, stem):
                 forbidden = True
             if events.count("perf_cycle_read") == 2 and symbol in ("clear_completion", "csr_write"):
                 forbidden = True
+            if symbol == "hpu_dual_program_done" and hart is not None:
+                require(registers.get("a0") == ("cycle", 0) and registers.get("a1") == ("cycle", 1),
+                        "dual program_done does not receive the measured start/end endpoints")
             if symbol == "csr_read" and events.count("perf_cycle_read") == 2:
                 require(registers.get("a0") in csr_names, "unresolved terminal CSR read")
                 events += ("read:" + csr_names[registers["a0"]],)
+            cycle_index = events.count("perf_cycle_read")
             if symbol in relevant:
                 events += (symbol,)
             # 遵循ABI，不能把跨函数调用后已失效的a/t寄存器当作MMIO基址。
             for register in ("ra", *(f"a{i}" for i in range(8)), *(f"t{i}" for i in range(7))):
                 registers.pop(register, None)
-            if symbol in ("irq_open", "irq_reset_events", "irq_event_count", "irq_handler_count"):
+            if symbol in ("irq_open", "irq_reset_events", "irq_event_count", "irq_handler_count",
+                          "hpu_dual_issue_barrier", "hpu_dual_program_done"):
                 registers["a0"] = (symbol, address)
-        elif opcode in ("j", "tail"):
+            elif symbol == "perf_cycle_read":
+                registers["a0"] = ("cycle", cycle_index)
+        elif opcode in ("j", "tail") or opcode == "jr" and label is not None:
             require(label is not None, "unresolved main jump")
             if destination not in instructions:
                 finish(symbol)
@@ -215,17 +234,31 @@ def verify_success_timing(main, stem):
                 source = registers.get(arguments[1])
                 # GCC13会规范化uint32_t返回值；sext32(x)==0/1仍精确等价于x==0/1。
                 # 只保留已知计数接口的来源，不把任意截断/移位或未知值当作计数。
-                if isinstance(source, tuple) and source[0] in ("irq_event_count", "irq_handler_count"):
+                if isinstance(source, tuple) and source[0] in ("irq_event_count", "irq_handler_count",
+                                                             "hpu_dual_issue_barrier", "hpu_dual_program_done"):
                     value = source
                 elif isinstance(source, int):
                     value = ((source & 0xffffffff) ^ 0x80000000) - 0x80000000
             elif opcode in ("addi", "addiw", "slli") and isinstance(registers.get(arguments[1]), int):
                 left, immediate = registers[arguments[1]], int(arguments[2], 0)
                 value = left << immediate if opcode == "slli" else left + immediate
+            elif opcode == "add" and all(isinstance(registers.get(name), int) for name in arguments[1:3]):
+                value = registers[arguments[1]] + registers[arguments[2]]
             if opcode in ("lw", "lwu", "ld", "sw", "sd"):
                 memory = re.fullmatch(r"(-?\d+)\((\w+)\)", arguments[1])
                 base = registers.get(memory[2]) if memory else None
                 target = base + int(memory[1]) if isinstance(base, int) else None
+                if opcode in ("sw", "sd") and target is not None and 0x5ff00000 <= target <= 0x60100000:
+                    source = registers.get(arguments[0])
+                    if source is None:
+                        stack.pop(target, None)
+                    else:
+                        stack[target] = source
+                elif opcode in ("lw", "lwu", "ld"):
+                    if target in stack:
+                        value = stack[target]
+                    elif hart is not None and target == 0x70000000 + tls_offset and opcode in ("lw", "lwu"):
+                        value = hart
                 if events.count("perf_cycle_read") == 2 and target in csr_names:
                     if opcode in ("sw", "sd"):
                         forbidden = True
@@ -241,9 +274,13 @@ def verify_success_timing(main, stem):
     require(passed > 0, "no proven case_pass path")
 
 
-def verify_timing(text, stem):
+def verify_timing(text, stem, dual_tls_offset=None):
     functions = disassembled_functions(text)
-    verify_success_timing(functions.get("main", ""), stem)
+    if dual_tls_offset is None:
+        verify_success_timing(functions.get("main", ""), stem)
+    else:
+        for hart in (0, 1):
+            verify_success_timing(functions.get("main", ""), stem, hart=hart, tls_offset=dual_tls_offset)
     timed = {name: body for name, body in functions.items()
              if name.startswith(("hpu_program_" + stem, "hpu_run_" + stem)) and "_preflight" not in name}
     require(bool(timed), "missing timed native entry")
@@ -256,7 +293,9 @@ def verify_timing(text, stem):
     wait_paths = [wait]
     if "<irq_poll>" not in wait:
         # 共享等待实现允许唯一的wait_program委托，不把包装函数误判成无ISR观察。
-        calls = [name for name in re.findall(r"\b(?:jal|jalr|j|tail)\b[^\n]*<([^>]+)>", wait)
+        require(not any(re.search(r"\bjr\b", line) and not re.search(r"<[\w.+]+>", line)
+                        for line in wait.splitlines()), "wait path has an unresolved indirect tail call")
+        calls = [name for name in re.findall(r"\b(?:jal|jalr|j|jr|tail)\b[^\n]*<([^>]+)>", wait)
                  if name.split("+", 1)[0] != "performance_wait"]
         require(calls == ["wait_program"], "wait path has no sole wait_program delegate")
         wait_paths.append(functions.get("wait_program", ""))
@@ -283,6 +322,9 @@ def verify_embedded(elf, data, meta, cross):
         require(header[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", header, 18)[0] == 243,
                 "expected little-endian RV64 ELF")
         base, ram_end = int(meta["memory_base"], 0), 0x80000000 + int(meta["minimum_ram_bytes"])
+        if dual.is_dual(meta.get("target_arch")):
+            dual.verify_memory(base, (data / "image.u32.bin").stat().st_size)
+            ram_end = 0x80000000 + dual.RAM_BYTES
         require(base + (data / "image.u32.bin").stat().st_size <= ram_end, "runtime image exceeds RAM")
         phoff, shoff = struct.unpack_from("<QQ", header, 32)
         phsize, phcount, shsize, shcount = struct.unpack_from("<HHHH", header, 54)
@@ -328,7 +370,11 @@ def verify_elf(elf, disassembly, data, meta, cross):
     require(expected and actual == expected and expected[-1] == 0x7000005b and expected.count(0x7000005b) == 1,
             "ELF native word sequence/terminal PSYNC differs")
     verify_embedded(elf, data, meta, cross)
-    verify_timing(text, stem)
+    tls_offset = None
+    if dual.is_dual(meta.get("target_arch")):
+        contract = dual.verify_elf(elf, cross, meta, performance=True)
+        tls_offset = contract["hart_tls_offset"]
+    verify_timing(text, stem, tls_offset)
 
 
 def build_case(args, spec, data, meta, mode):
@@ -348,7 +394,7 @@ def build_case(args, spec, data, meta, mode):
     run([args.cross + "objcopy", "-O", "binary", elf, binfile])
     with disassembly.open("w") as stream:
         run([args.cross + "objdump", "-d", elf], stdout=stream)
-    verify_elf(elf, disassembly, data, meta, args.cross)
+    verify_elf(elf, disassembly, data, {**meta, "target_arch": args.arch}, args.cross)
     if mode == "silent":
         run(["python3", args.am_home / "tests/hputest/scripts/verify-silent-elf.py", "--elf", elf, "--cross-compile", args.cross])
     return {**meta, "mode": mode, "wait_cycle_budget": args.wait_cycles,

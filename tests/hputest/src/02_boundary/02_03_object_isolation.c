@@ -84,6 +84,9 @@ int main(void) {
            "DSTORE p1 OUT_B=%u, p0 OUT=%u count=%u -> PSYNC; "
            "resident_objects=2,not-capacity-limit\n",
            seed, LINE_A, LINE_B, LINE_OUT_B, LINE_OUT, POLY_LINES);
+#ifdef HPU_DUAL
+    if (hpu_dual_issue_barrier() != 0) return case_fail(__FILE__, __LINE__);
+#endif
     rc = dload(P0, LINE_A, POLY_LINES);
     if (rc != 0) return failure(__LINE__, phase);
     rc = dload(P1, LINE_B, POLY_LINES);
