@@ -93,6 +93,26 @@ class ReceiverTests(unittest.TestCase):
             validate_host(report)
 
 
+    def test_compiler_package_host_report_keeps_strict_oracle_and_instruction_gates(self):
+        report = {key: True for key in ("oracle_verified", "golden_matches_oracle", "model_verified",
+                  "raw_physical_words_equal", "host_instruction_model_verified")}
+        report.update({key: False for key in ("instruction_execution_verified", "rtl_verified", "hardware_verified")})
+        report.update(overall_status="pass", host_instruction_model={
+            "status": "pass", "required": True, "verified": True,
+            "ntt_contract": "raw_bit_reversed_coefficients", "hardware_contract_verified": False})
+        with self.assertRaisesRegex(ValueError, "equivalence"):
+            validate_host(report)
+        validate_host(report, require_optimization_equivalence=False)
+        broken = copy.deepcopy(report)
+        broken["host_instruction_model_verified"] = False
+        with self.assertRaisesRegex(ValueError, "oracle/model"):
+            validate_host(broken, require_optimization_equivalence=False)
+        claimed_hw = copy.deepcopy(report)
+        claimed_hw["rtl_verified"] = True
+        with self.assertRaisesRegex(ValueError, "hardware"):
+            validate_host(claimed_hw, require_optimization_equivalence=False)
+
+
 class RuntimeTests(unittest.TestCase):
     def test_memory_and_mmio_runtime(self):
         parent = ROOT / "build/host-tests"

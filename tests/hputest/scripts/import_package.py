@@ -183,10 +183,12 @@ def validate_dma(words, dma, allocations, operations, used):
     return writable, first_access
 
 
-def validate_host(report):
-    require(report.get("overall_status") == "pass" and all(report.get(k) is True for k in
-            ("oracle_verified", "golden_matches_oracle", "model_verified", "raw_physical_words_equal",
-             "host_instruction_model_verified", "optimization_equivalence_verified")),
+def validate_host(report, require_optimization_equivalence=True):
+    required_flags = ("oracle_verified", "golden_matches_oracle", "model_verified",
+                      "raw_physical_words_equal", "host_instruction_model_verified")
+    if require_optimization_equivalence:
+        required_flags += ("optimization_equivalence_verified",)
+    require(report.get("overall_status") == "pass" and all(report.get(k) is True for k in required_flags),
             "frontend oracle/model/equivalence not verified")
     model = report.get("host_instruction_model", {})
     require(model.get("status") == "pass" and model.get("required") is True and
@@ -325,14 +327,28 @@ def import_package(source, destination, spec, commit, verify_existing=False):
             "golden_manifest", "oracle_report")
     files = {key: safe_file(source, package[key]) for key in keys}
     provenance = read_json(source / "provenance/build.json")
-    require(provenance.get("commit") == commit and
-            provenance.get("worktree_state") == "clean-at-configure", "producer revision/cleanliness mismatch")
+    compiler_pkg = spec.get("profile") == "compiler_package"
+    if compiler_pkg:
+        require(provenance.get("schema") == "hpu-application-package-build" and
+                provenance.get("schema_version") == 1 and
+                provenance.get("repository") == "hpu-compiler" and
+                provenance.get("commit") == commit and
+                provenance.get("worktree_state") == "clean-at-configure",
+                "compiler package provenance/revision mismatch")
+        baseline = provenance.get("inline_asm_baseline")
+        require(isinstance(baseline, str) and re.fullmatch(r"[0-9a-f]{40}", baseline) is not None,
+                "compiler package missing inline_asm_baseline")
+        if spec.get("inline_asm_baseline"):
+            require(baseline == spec["inline_asm_baseline"], "compiler package inline_asm_baseline mismatch")
+    else:
+        require(provenance.get("commit") == commit and
+                provenance.get("worktree_state") == "clean-at-configure", "producer revision/cleanliness mismatch")
     parameters, report = read_json(files["parameters"]), read_json(files["oracle_report"])
     require(parameters.get("scheme") == scheme and parameters.get("poly_modulus_degree") == degree,
             "frontend parameters scheme/degree mismatch")
     instruction = spec.get("kind") == "instruction"
     if not instruction:
-        validate_host(report)
+        validate_host(report, require_optimization_equivalence=not compiler_pkg)
     config = read_json(files["memory_config"])
     used = config["used_lines"]
     require(type(used) is int and 0 < used == config["capacity_lines"] < 1 << 32,
@@ -496,6 +512,9 @@ def import_package(source, destination, spec, commit, verify_existing=False):
                 "status": "BUILD_READY_NOT_IT_PASS", "layout_adaptation": "none",
                 "test_layer": "instruction" if instruction else "native",
                 "encrypted": False if instruction else spec.get("profile") != "primitive"}
+    if compiler_pkg:
+        metadata["producer_repository"] = provenance["repository"]
+        metadata["inline_asm_baseline"] = provenance["inline_asm_baseline"]
     if not instruction:
         metadata["compiler_resources"] = {key: value for key, value in report["compiler_resources"].items()
                                           if key != "logical_buffers"}

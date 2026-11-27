@@ -51,7 +51,7 @@ class RuntimeBuildTests(unittest.TestCase):
     def test_default_schedules_canonical_suite_and_only_one_package(self):
         low, functional, perf, native, run = self.invoke_main([], self.directory / "default")
         expected = [row for row in runtime.catalog_specs() if row["suite"] == "default"]
-        self.assertEqual(len(expected), 109)
+        self.assertEqual(len(expected), 110)
         self.assertEqual(sum(r["kind"] == "lowlevel" for r in expected), 35)
         self.assertEqual(len(low.call_args.args[1]), sum(r["kind"] == "lowlevel" for r in expected))
         self.assertEqual(functional.call_count, sum(r["kind"] in ("native", "instruction") for r in expected))
@@ -255,6 +255,35 @@ class RuntimeBuildTests(unittest.TestCase):
         self.assertNotIn(source, native)
         self.assertFalse(any(path.suffix == ".asm" or path.name == "case_program.py" for path in native))
 
+
+    def test_compiler_package_uses_pinned_archive_and_skips_cmake_case_target(self):
+        spec = next(row for row in runtime.catalog_specs() if row["case_id"] == "06_15_ckks_chain_n8192")
+        self.assertTrue(runtime.is_compiler_package(spec))
+        archive, entry = runtime.compiler_package_pin(spec)
+        self.assertTrue(archive.is_file())
+        self.assertEqual(entry["repository"], "hpu-compiler")
+        self.assertEqual(runtime.native_sources(spec), [runtime.ROOT / "compiler_packages.json"])
+        events = []
+        with patch.object(runtime, "ensure_compiler_package", side_effect=lambda *args: events.append("extract")), \
+                patch.object(runtime, "run", side_effect=lambda *args, **kwargs: events.append("validator")), \
+                patch.object(runtime, "verify_case_program", side_effect=lambda *args: events.append("program")), \
+                patch.object(runtime, "import_package", side_effect=lambda *args, **kwargs: events.append(args[3]) or {}) as importer, \
+                patch.object(runtime.functional, "build_case", side_effect=lambda *args: events.append(args[-1])), \
+                patch.object(runtime.performance, "verify_embedded", side_effect=lambda *args: events.append("embedded")), \
+                patch.object(runtime, "stage_runtime", side_effect=lambda *args: events.append("stage")):
+            runtime.build_functional(self.args, spec, "inline-pin", self.directory / "validator")
+        self.assertEqual(events, ["extract", "validator", "program", entry["commit"], "minimal", "embedded", "stage"])
+        self.assertEqual(importer.call_args.args[2]["inline_asm_baseline"], entry["inline_asm_baseline"])
+
+    def test_prepare_native_only_builds_validator_for_compiler_package_selection(self):
+        spec = next(row for row in runtime.catalog_specs() if row["case_id"] == "06_15_ckks_chain_n8192")
+        pin = runtime.read_json(runtime.ROOT / "producer.json")["commit"]
+        commands = []
+        with patch.object(runtime.functional, "output", side_effect=[pin, ""]), \
+                patch.object(runtime, "run", side_effect=lambda cmd, **kwargs: commands.append([str(c) for c in cmd])):
+            runtime.prepare_native(self.args, [spec], False)
+        self.assertEqual(len(commands), 2)
+        self.assertEqual(commands[1][-2:], ["--target", "hpu_validate_package"])
 
 if __name__ == "__main__":
     unittest.main()

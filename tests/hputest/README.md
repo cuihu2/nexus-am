@@ -2,7 +2,7 @@
 
 活动源码、依赖和构建只保留本目录一份。[cases.tsv](cases.tsv)是唯一清单。默认交付一个`hpu.zip`，按00～07分组，只含ELF和BIN；源码和完整指令直接在GitHub本目录查看。
 
-inline-asm固定在[producer.json](producer.json)：`feature/compute-profiling@4e26659`。main已包含原资源管理与ABI v4实现；当前选择官方连续计时实验分支，不修改SDK或RTL。
+inline-asm固定在[producer.json](producer.json)：`feature/compute-profiling@4e26659`；外部`hpu-compiler`预生成应用包固定在[compiler_packages.json](compiler_packages.json)（`06_15_ckks_chain_n8192`，commit `cf2c66ab070f`，inline-asm基线`6375da38`）。不修改SDK或RTL。
 
 ## 当前分组
 
@@ -14,9 +14,9 @@ inline-asm固定在[producer.json](producer.json)：`feature/compute-profiling@4
 | 03 | 九条基础指令，仅N1024/level4 | 9 |
 | 04 | BConv、整体NTT/INTT、三算法KeySwitch，仅N1024/level4 | 6 |
 | 05 | 三算法×五种库操作，仅N1024/level4 | 15 |
-| 06 | 上游完整应用，原参数保持；另有6项可选API诊断 | 8 |
+| 06 | 上游完整应用8项＋hpu-compiler CKKS链1项（`06_15_ckks_chain_n8192`）；另有6项可选API诊断 | 9 |
 | 07 | 三算法×六种操作×N1024/N8192，全部level4 | 36 |
-| 合计 | 不包含6项可选API | 109 |
+| 合计 | 不包含6项可选API | 110 |
 
 level始终是输入Q基的RNS分量数，不是SEAL chain_index，也不包含特殊P。降层后的输出可以少一个Q；例如输入level4的Rescale/ModSwitch输出通常为level3。
 

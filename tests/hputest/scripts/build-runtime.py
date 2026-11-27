@@ -2,6 +2,7 @@
 """构建一个00～07分组运行包；默认仅optimized/minimal ELF与BIN。"""
 import argparse
 import csv
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -9,6 +10,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 from types import SimpleNamespace
 
 import build as functional
@@ -48,7 +51,96 @@ def source_snapshot(paths, base):
             for path in sorted(set(paths))}
 
 
+def is_compiler_package(spec):
+    return spec.get("profile") == "compiler_package"
+
+
+def compiler_package_pin(spec):
+    manifest = read_json(ROOT / "compiler_packages.json")
+    require(manifest.get("schema_version") == 1 and isinstance(manifest.get("packages"), dict),
+            "compiler_packages.json 格式无效")
+    entry = manifest["packages"].get(spec["case_id"])
+    require(isinstance(entry, dict), f"compiler_packages.json 缺少用例：{spec['case_id']}")
+    require(entry.get("archive") == spec["target"] and entry.get("repository") == "hpu-compiler" and
+            isinstance(entry.get("commit"), str) and re.fullmatch(r"[0-9a-f]{40}", entry["commit"]) and
+            isinstance(entry.get("inline_asm_baseline"), str) and
+            re.fullmatch(r"[0-9a-f]{40}", entry["inline_asm_baseline"]) and
+            isinstance(entry.get("root"), str) and re.fullmatch(r"[A-Za-z0-9._-]+", entry["root"]),
+            f"compiler_packages.json 条目不合法：{spec['case_id']}")
+    rel = Path(entry["archive"])
+    require(not rel.is_absolute() and ".." not in rel.parts, "外部编译器包路径越界")
+    archive = ROOT
+    for part in rel.parts:
+        archive /= part
+        require(not archive.is_symlink(), f"外部编译器包路径含软链：{archive}")
+    require(archive.is_file() and archive.stat().st_size > 0, f"外部编译器包缺失或为空：{archive}")
+    return archive, entry
+
+
+def archive_digest(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while True:
+            chunk = stream.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def extract_compiler_package(archive, root_name, destination):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=destination.name + ".tmp-", dir=destination.parent))
+    try:
+        with tarfile.open(archive, "r:gz") as bundle:
+            members = bundle.getmembers()
+            require(members, f"外部编译器包为空：{archive.name}")
+            seen = set()
+            for member in members:
+                rel = Path(member.name)
+                require(not rel.is_absolute() and ".." not in rel.parts and len(rel.parts) >= 1 and
+                        rel.parts[0] == root_name, f"外部编译器包成员路径越界或根目录不匹配：{member.name}")
+                require(not member.issym() and not member.islnk() and (member.isdir() or member.isfile()),
+                        f"外部编译器包包含非法文件类型：{member.name}")
+                target = (staging / rel).resolve()
+                require(target.is_relative_to(staging.resolve()), f"外部编译器包解压越界：{member.name}")
+                if member.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    require(rel.as_posix() not in seen, f"外部编译器包存在重复文件：{member.name}")
+                    seen.add(rel.as_posix())
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    extracted = bundle.extractfile(member)
+                    require(extracted is not None, f"无法读取外部编译器包文件：{member.name}")
+                    with extracted, target.open("wb") as out:
+                        shutil.copyfileobj(extracted, out)
+        extracted_root = staging / root_name
+        require((extracted_root / "package.json").is_file(), f"外部编译器包缺少package.json：{archive.name}")
+        extracted_root.rename(destination)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging)
+
+
+def ensure_compiler_package(spec, archive, entry, directory):
+    marker = directory.parent / (directory.name + ".request.json")
+    request = {"producer_repository": entry["repository"], "producer_commit": entry["commit"],
+               "inline_asm_baseline": entry["inline_asm_baseline"], "archive": entry["archive"],
+               "archive_size": archive.stat().st_size, "archive_digest": archive_digest(archive),
+               "case": spec, "source_recipe": native_recipe(spec)}
+    if directory.exists():
+        require(marker.is_file() and read_json(marker) == request,
+                f"现有外部编译器包不完整或参数不同，请换输出目录：{directory}")
+        return
+    extract_compiler_package(archive, entry["root"], directory)
+    with marker.open("x") as stream:
+        json.dump(request, stream, indent=2)
+        stream.write("\n")
+
+
 def native_sources(spec):
+    if is_compiler_package(spec):
+        return [ROOT / "compiler_packages.json"]
     paths = [ROOT / "tools/operator_perf/CMakeLists.txt"]
     if spec.get("kind") == "instruction":
         paths.append(ROOT / "tools/instruction_cases/generator.cpp")
@@ -108,17 +200,24 @@ def target_recipe(args, low_specs, groups, perf):
 
 
 def build_request(args, low_specs, groups, perf):
-    return {"schema_version": 1, "producer_commit": read_json(ROOT / "producer.json")["commit"],
-            "am_home": str(args.am_home), "producer": str(args.producer),
-            "native_build": str(args.native_build),
-            "arch": args.arch, "cross": args.cross, "wait_cycles": args.wait_cycles,
-            "suite": getattr(args, "suite", "default"), "variant": getattr(args, "variant", "optimized"),
-            "log_level": getattr(args, "log_level", 1),
-            "reuse_native_from": str(args.reuse_native_from) if getattr(args, "reuse_native_from", None) else None,
-            "source_recipe": target_recipe(args, low_specs, groups, perf),
-            "cases": [{"kind": "lowlevel", **row} for row in low_specs] +
-                     [dict(row) for row in groups] +
-                     [{"kind": "performance", **row} for row in perf]}
+    request = {"schema_version": 1, "producer_commit": read_json(ROOT / "producer.json")["commit"],
+               "am_home": str(args.am_home), "producer": str(args.producer),
+               "native_build": str(args.native_build),
+               "arch": args.arch, "cross": args.cross, "wait_cycles": args.wait_cycles,
+               "suite": getattr(args, "suite", "default"), "variant": getattr(args, "variant", "optimized"),
+               "log_level": getattr(args, "log_level", 1),
+               "reuse_native_from": str(args.reuse_native_from) if getattr(args, "reuse_native_from", None) else None,
+               "source_recipe": target_recipe(args, low_specs, groups, perf),
+               "cases": [{"kind": "lowlevel", **row} for row in low_specs] +
+                        [dict(row) for row in groups] +
+                        [{"kind": "performance", **row} for row in perf]}
+    compiler_rows = [row for row in groups if is_compiler_package(row)]
+    if compiler_rows:
+        request["compiler_packages"] = {
+            row["case_id"]: {**entry, "archive_digest": archive_digest(archive)}
+            for row in compiler_rows for archive, entry in (compiler_package_pin(row),)
+        }
+    return request
 
 
 def prepare_export(args, low_specs, groups, perf):
@@ -191,7 +290,8 @@ def prepare_native_reuse(args, groups, perf):
     current = build_request(args, [], groups, perf)
     fields = ("schema_version", "producer_commit", "am_home", "producer", "native_build", "arch", "cross",
               "wait_cycles", "suite", "variant", "log_level")
-    require(all(old.get(key) == current[key] for key in fields),
+    require(all(old.get(key) == current[key] for key in fields) and
+            old.get("compiler_packages") == current.get("compiler_packages"),
             "native复用的producer或构建参数不同")
     require(functional.output(["git", "-C", args.producer, "rev-parse", "HEAD"]) == current["producer_commit"] and
             not functional.output(["git", "-C", args.producer, "status", "--porcelain"]),
@@ -244,7 +344,12 @@ def reuse_native_case(args, spec, plan):
     data = source / "generated" / category / case_id
     reuse_file(source, (data.relative_to(source) / "delivery.json").as_posix())
     # verify_existing只比较既有文件，不改写源交付中的数据、golden或receipt。
-    meta = import_package(package, data, selected_spec, plan["producer_commit"], verify_existing=True)
+    if is_compiler_package(selected_spec):
+        _, entry = compiler_package_pin(selected_spec)
+        meta = import_package(package, data, {**selected_spec, "inline_asm_baseline": entry["inline_asm_baseline"]},
+                              entry["commit"], verify_existing=True)
+    else:
+        meta = import_package(package, data, selected_spec, plan["producer_commit"], verify_existing=True)
     artifact = (Path("performance-build/artifact") / variant / mode if is_perf else
                 Path("functional-build/artifact") / mode) / case_id / case_id
     elf, binary = (reuse_file(source, str(artifact) + suffix) for suffix in (".elf", ".bin"))
@@ -292,6 +397,8 @@ def catalog_specs(validate_sources=True):
                     "07仅接受N1024/N8192且L4性能用例")
         else:
             require(row["kind"] == "native", "06必须为原生应用用例")
+            if is_compiler_package(row) and validate_sources:
+                compiler_package_pin(row)
         source = Path(row["source"])
         require(not source.is_absolute() and ".." not in source.parts and
                 (not validate_sources or (ROOT / source).is_file()),
@@ -331,7 +438,8 @@ def prepare_native(args, groups, need_perf):
             "producer必须干净，禁止混入本地编码修改")
     targets = {"hpu_validate_package"}
     for spec in groups:
-        targets.add(spec["target"])
+        if not is_compiler_package(spec):
+            targets.add(spec["target"])
     if need_perf:
         targets.add("hpu_frontend_operator_generator")
     run(["cmake", "-S", ROOT / "tools/operator_perf", "-B", args.native_build,
@@ -381,19 +489,27 @@ def stage_runtime(args, spec, elf, binfile):
 
 def build_functional(args, spec, pin, validator):
     source = args.output / "packages/functional" / spec["case_id"]
-    if spec["profile"] == "application":
-        command = [args.native_build / "inline-asm" / spec["target"],
-                   "--degree", spec["degree"], "--emit-dir", source]
-    elif spec["kind"] == "instruction":
-        command = [args.native_build / spec["target"], spec["operation"], spec["degree"], spec["level"], source]
+    if is_compiler_package(spec):
+        archive, entry = compiler_package_pin(spec)
+        ensure_compiler_package(spec, archive, entry, source)
+        import_spec = {**spec, "inline_asm_baseline": entry["inline_asm_baseline"]}
+        import_commit = entry["commit"]
     else:
-        command = [args.native_build / spec["target"], "ckks" if spec["scheme"] == "raw" else spec["scheme"], spec["operation"],
-                   spec["degree"], spec["level"], spec["profile"], source]
-    ensure_package(args, spec, pin, command, source)
+        if spec["profile"] == "application":
+            command = [args.native_build / "inline-asm" / spec["target"],
+                       "--degree", spec["degree"], "--emit-dir", source]
+        elif spec["kind"] == "instruction":
+            command = [args.native_build / spec["target"], spec["operation"], spec["degree"], spec["level"], source]
+        else:
+            command = [args.native_build / spec["target"], "ckks" if spec["scheme"] == "raw" else spec["scheme"], spec["operation"],
+                       spec["degree"], spec["level"], spec["profile"], source]
+        ensure_package(args, spec, pin, command, source)
+        import_spec = spec
+        import_commit = pin
     run([validator, source], stdout=subprocess.DEVNULL)
     verify_case_program(source, spec)
     data = args.output / "generated/functional" / spec["case_id"]
-    meta = import_package(source, data, spec, pin, verify_existing=True)
+    meta = import_package(source, data, import_spec, import_commit, verify_existing=True)
     if is_psync_case(spec):
         meta["psync_prefixes"] = prepare_prefixes(source, data, spec, pin)
     context = SimpleNamespace(**vars(args))

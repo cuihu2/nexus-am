@@ -46,7 +46,7 @@ class MainlineWorkflowTests(unittest.TestCase):
         text = (WORKFLOWS / RUNTIME_WORKFLOW).read_text()
         events = block(text, "on", 0)
         for event in ("push", "pull_request"):
-            self.assertEqual(inline_list(block(events, event, 2), "branches"), ["master"])
+            self.assertEqual(inline_list(block(events, event, 2), "branches"), ["1127"])
         self.assertIn("  workflow_dispatch:", events)
         self.assertEqual(re.findall(r"^  ([\w-]+):$", block(text, "jobs", 0), re.M), ["runtime"])
         self.assertNotIn("matrix:", text)

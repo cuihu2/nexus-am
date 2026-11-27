@@ -2,7 +2,7 @@ name: build HPU
 
 on:
   push:
-    branches: [master]
+    branches: [1127]
     paths:
       - 'tests/hputest/**'
       - 'tests/hpu_frontend_workload/**'
@@ -12,7 +12,7 @@ on:
       - '.github/workflows/build-hpu.yml'
       - '.gitmodules'
   pull_request:
-    branches: [master]
+    branches: [1127]
     paths:
       - 'tests/hputest/**'
       - 'tests/hpu_frontend_workload/**'

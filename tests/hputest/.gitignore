@@ -9,3 +9,4 @@ __pycache__/
 *.a
 *.map
 *.tar.gz
+!external/hpu-compiler/*.tar.gz

@@ -32,9 +32,9 @@ class SeparatedFunctionalTests(unittest.TestCase):
             yield row, path, (ROOT / path).read_text()
 
     def test_every_case_has_a_unique_named_main_and_catalog_source(self):
-        self.assertEqual(len(self.rows), 44)
+        self.assertEqual(len(self.rows), 45)
         self.assertEqual([sum(row["group"] == group for row in self.rows)
-                          for group in ("03", "04", "05", "06")], [9, 6, 15, 14])
+                          for group in ("03", "04", "05", "06")], [9, 6, 15, 15])
         self.assertEqual(len({str(expected_source(row)) for row in self.rows}), len(self.rows))
         for row, path, source in self.sources():
             with self.subTest(case=row["case_id"]):

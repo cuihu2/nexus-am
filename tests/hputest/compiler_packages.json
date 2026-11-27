@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "packages": {
+    "06_15_ckks_chain_n8192": {
+      "archive": "external/hpu-compiler/hpu-ckks-it-cf2c66ab070f.tar.gz",
+      "root": "ckks-chain-v1",
+      "repository": "hpu-compiler",
+      "commit": "cf2c66ab070f0dcce3a2475951ec8533309204f5",
+      "inline_asm_baseline": "6375da38ea34e7543ae3b12ae5dabb6c81633ce0"
+    }
+  }
+}
