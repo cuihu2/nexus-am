@@ -4,7 +4,11 @@ import subprocess
 import tempfile
 import unittest
 
-from import_package import validate_dma, validate_host
+import csv
+import json
+import shutil
+import tarfile
+from import_package import disassemble_v12_words, import_handoff_package, validate_dma, validate_host
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -141,6 +145,48 @@ class RuntimeTests(unittest.TestCase):
                 binary.unlink()
             directory.rmdir()
 
+
+
+    def test_import_handoff_package_handles_alias_outputs_and_rejects_tampering(self):
+        with (ROOT / "cases.tsv").open(encoding="utf-8", newline="") as stream:
+            spec = next(row for row in csv.DictReader(stream, delimiter="\t")
+                        if row["case_id"] == "06_21_bgv_modswitch_top_n128")
+        entry = json.loads((ROOT / "compiler_packages.json").read_text(encoding="utf-8"))["packages"][spec["case_id"]]
+        archive = ROOT / entry["archive"]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pkg_dir = tmp_path / "pkg"
+            with tarfile.open(archive, "r:gz") as bundle:
+                for member in bundle.getmembers():
+                    parts = Path(member.name).parts
+                    if len(parts) >= 2 and (parts[1] == entry["case_dir"] or
+                                            (len(parts) == 2 and parts[1] in ("provenance.json", "target.json", "results.json"))):
+                        target = pkg_dir / Path(*parts[1:])
+                        if member.isdir():
+                            target.mkdir(parents=True, exist_ok=True)
+                        else:
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            with bundle.extractfile(member) as src, target.open("wb") as dst:
+                                shutil.copyfileobj(src, dst)
+            import_spec = {**spec, "inline_asm_baseline": entry["inline_asm_baseline"],
+                           "case_dir": entry["case_dir"], "compiler_patch_sha256": entry["compiler_patch_sha256"]}
+            dest = tmp_path / "delivery"
+            meta = import_handoff_package(pkg_dir, dest, import_spec, entry["commit"], verify_existing=False)
+            self.assertEqual(meta["OUTPUT_COUNT"], 20)
+            self.assertEqual(meta["physical_output_buffers"], 14)
+            self.assertEqual(meta["GOLDEN_WORDS"], 2560)
+            self.assertEqual(meta["exports"], ["result", "original", "alias"])
+            self.assertIs(meta["hardware_verified"], False)
+            self.assertEqual(meta["status"], "BUILD_READY_NOT_IT_PASS")
+            # Idempotent re-verification succeeds without modifying files
+            import_handoff_package(pkg_dir, dest, import_spec, entry["commit"], verify_existing=True)
+            # Tampering readonly readback line must fail
+            rb_path = pkg_dir / entry["case_dir"] / "compiled/readback.bin"
+            rb = bytearray(rb_path.read_bytes())
+            rb[0] ^= 0xFF
+            rb_path.write_bytes(rb)
+            with self.assertRaisesRegex(ValueError, "readonly line"):
+                import_handoff_package(pkg_dir, tmp_path / "delivery_bad", import_spec, entry["commit"])
 
 if __name__ == "__main__":
     unittest.main()

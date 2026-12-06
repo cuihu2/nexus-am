@@ -14,9 +14,9 @@ inline-asm固定在[producer.json](producer.json)：`feature/compute-profiling@4
 | 03 | 九条基础指令，仅N1024/level4 | 9 |
 | 04 | BConv、整体NTT/INTT、三算法KeySwitch，仅N1024/level4 | 6 |
 | 05 | 三算法×五种库操作，仅N1024/level4 | 15 |
-| 06 | 上游完整应用8项＋hpu-compiler CKKS链1项（`06_15_ckks_chain_n8192`）；另有6项可选API诊断 | 9 |
+| 06 | 上游完整应用8项＋hpu-compiler应用与ST用例7项（`06_15`～`06_21`）；另有6项可选API诊断 | 15 |
 | 07 | 三算法×六种操作×N1024/N8192，全部level4 | 36 |
-| 合计 | 不包含6项可选API | 116 |
+| 合计 | 不包含6项可选API | 122 |
 
 level始终是输入Q基的RNS分量数，不是SEAL chain_index，也不包含特殊P。降层后的输出可以少一个Q；例如输入level4的Rescale/ModSwitch输出通常为level3。
 

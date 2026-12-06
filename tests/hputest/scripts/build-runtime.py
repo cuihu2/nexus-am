@@ -55,18 +55,35 @@ def is_compiler_package(spec):
     return spec.get("profile") == "compiler_package"
 
 
+def is_compiler_handoff(spec):
+    return spec.get("profile") == "compiler_handoff"
+
+
+def is_external_compiler_case(spec):
+    return spec.get("profile") in ("compiler_package", "compiler_handoff")
+
+
 def compiler_package_pin(spec):
     manifest = read_json(ROOT / "compiler_packages.json")
     require(manifest.get("schema_version") == 1 and isinstance(manifest.get("packages"), dict),
             "compiler_packages.json 格式无效")
     entry = manifest["packages"].get(spec["case_id"])
     require(isinstance(entry, dict), f"compiler_packages.json 缺少用例：{spec['case_id']}")
-    require(entry.get("archive") == spec["target"] and entry.get("repository") == "hpu-compiler" and
+    expected_format = "hpu-standalone-kernel" if is_compiler_handoff(spec) else "hpu-application-package"
+    actual_format = entry.get("format", "hpu-application-package")
+    require(actual_format == expected_format and
+            entry.get("archive") == spec["target"] and entry.get("repository") == "hpu-compiler" and
             isinstance(entry.get("commit"), str) and re.fullmatch(r"[0-9a-f]{40}", entry["commit"]) and
             isinstance(entry.get("inline_asm_baseline"), str) and
             re.fullmatch(r"[0-9a-f]{40}", entry["inline_asm_baseline"]) and
             isinstance(entry.get("root"), str) and re.fullmatch(r"[A-Za-z0-9._-]+", entry["root"]),
             f"compiler_packages.json 条目不合法：{spec['case_id']}")
+    if is_compiler_handoff(spec):
+        require(isinstance(entry.get("case_dir"), str) and
+                re.fullmatch(r"[A-Za-z0-9._-]+", entry["case_dir"]) and
+                isinstance(entry.get("compiler_patch_sha256"), str) and
+                re.fullmatch(r"[0-9a-f]{64}", entry["compiler_patch_sha256"]),
+                f"compiler_packages.json 交接条目不合法：{spec['case_id']}")
     rel = Path(entry["archive"])
     require(not rel.is_absolute() and ".." not in rel.parts, "外部编译器包路径越界")
     archive = ROOT
@@ -88,7 +105,7 @@ def archive_digest(path):
     return digest.hexdigest()
 
 
-def extract_compiler_package(archive, root_name, destination):
+def extract_compiler_package(archive, root_name, destination, case_dir=None):
     destination.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=destination.name + ".tmp-", dir=destination.parent))
     try:
@@ -96,12 +113,16 @@ def extract_compiler_package(archive, root_name, destination):
             members = bundle.getmembers()
             require(members, f"外部编译器包为空：{archive.name}")
             seen = set()
+            handoff_meta = {"provenance.json", "target.json", "results.json", "HANDOFF.txt"}
             for member in members:
                 rel = Path(member.name)
                 require(not rel.is_absolute() and ".." not in rel.parts and len(rel.parts) >= 1 and
                         rel.parts[0] == root_name, f"外部编译器包成员路径越界或根目录不匹配：{member.name}")
                 require(not member.issym() and not member.islnk() and (member.isdir() or member.isfile()),
                         f"外部编译器包包含非法文件类型：{member.name}")
+                if case_dir is not None and len(rel.parts) >= 2:
+                    if rel.parts[1] != case_dir and not (len(rel.parts) == 2 and rel.parts[1] in handoff_meta):
+                        continue
                 target = (staging / rel).resolve()
                 require(target.is_relative_to(staging.resolve()), f"外部编译器包解压越界：{member.name}")
                 if member.isdir():
@@ -115,7 +136,12 @@ def extract_compiler_package(archive, root_name, destination):
                     with extracted, target.open("wb") as out:
                         shutil.copyfileobj(extracted, out)
         extracted_root = staging / root_name
-        require((extracted_root / "package.json").is_file(), f"外部编译器包缺少package.json：{archive.name}")
+        if case_dir is None:
+            require((extracted_root / "package.json").is_file(), f"外部编译器包缺少package.json：{archive.name}")
+        else:
+            require((extracted_root / "provenance.json").is_file() and
+                    (extracted_root / case_dir / "compiled/manifest.json").is_file(),
+                    f"外部编译器交接包缺少元数据或manifest：{archive.name}/{case_dir}")
         extracted_root.rename(destination)
     finally:
         if staging.exists():
@@ -128,18 +154,22 @@ def ensure_compiler_package(spec, archive, entry, directory):
                "inline_asm_baseline": entry["inline_asm_baseline"], "archive": entry["archive"],
                "archive_size": archive.stat().st_size, "archive_digest": archive_digest(archive),
                "case": spec, "source_recipe": native_recipe(spec)}
+    if entry.get("case_dir"):
+        request["case_dir"] = entry["case_dir"]
+    if entry.get("compiler_patch_sha256"):
+        request["compiler_patch_sha256"] = entry["compiler_patch_sha256"]
     if directory.exists():
         require(marker.is_file() and read_json(marker) == request,
                 f"现有外部编译器包不完整或参数不同，请换输出目录：{directory}")
         return
-    extract_compiler_package(archive, entry["root"], directory)
+    extract_compiler_package(archive, entry["root"], directory, case_dir=entry.get("case_dir"))
     with marker.open("x") as stream:
         json.dump(request, stream, indent=2)
         stream.write("\n")
 
 
 def native_sources(spec):
-    if is_compiler_package(spec):
+    if is_external_compiler_case(spec):
         return [ROOT / "compiler_packages.json"]
     paths = [ROOT / "tools/operator_perf/CMakeLists.txt"]
     if spec.get("kind") == "instruction":
@@ -211,7 +241,7 @@ def build_request(args, low_specs, groups, perf):
                "cases": [{"kind": "lowlevel", **row} for row in low_specs] +
                         [dict(row) for row in groups] +
                         [{"kind": "performance", **row} for row in perf]}
-    compiler_rows = [row for row in groups if is_compiler_package(row)]
+    compiler_rows = [row for row in groups if is_external_compiler_case(row)]
     if compiler_rows:
         request["compiler_packages"] = {
             row["case_id"]: {**entry, "archive_digest": archive_digest(archive)}
@@ -339,16 +369,28 @@ def reuse_native_case(args, spec, plan):
         performance.validate_fixture(reuse_file(source, f"packages/performance/{case_id}/{variant}/PERF_FIXTURE.json"),
                                      selected_spec, plan["producer_commit"])
         package /= variant + "/upstream"
-    reuse_file(source, (package.relative_to(source) / "package.json").as_posix())
-    verify_case_program(package, selected_spec)
     data = source / "generated" / category / case_id
-    reuse_file(source, (data.relative_to(source) / "delivery.json").as_posix())
     # verify_existing只比较既有文件，不改写源交付中的数据、golden或receipt。
-    if is_compiler_package(selected_spec):
+    if is_compiler_handoff(selected_spec):
         _, entry = compiler_package_pin(selected_spec)
+        reuse_file(source, (package.relative_to(source) / "provenance.json").as_posix())
+        reuse_file(source, (package.relative_to(source) / entry["case_dir"] / "compiled/manifest.json").as_posix())
+        import_spec = {**selected_spec, "inline_asm_baseline": entry["inline_asm_baseline"],
+                       "case_dir": entry["case_dir"], "compiler_patch_sha256": entry["compiler_patch_sha256"]}
+        verify_case_program(package, import_spec)
+        reuse_file(source, (data.relative_to(source) / "delivery.json").as_posix())
+        meta = import_package(package, data, import_spec, entry["commit"], verify_existing=True)
+    elif is_compiler_package(selected_spec):
+        _, entry = compiler_package_pin(selected_spec)
+        reuse_file(source, (package.relative_to(source) / "package.json").as_posix())
+        verify_case_program(package, selected_spec)
+        reuse_file(source, (data.relative_to(source) / "delivery.json").as_posix())
         meta = import_package(package, data, {**selected_spec, "inline_asm_baseline": entry["inline_asm_baseline"]},
                               entry["commit"], verify_existing=True)
     else:
+        reuse_file(source, (package.relative_to(source) / "package.json").as_posix())
+        verify_case_program(package, selected_spec)
+        reuse_file(source, (data.relative_to(source) / "delivery.json").as_posix())
         meta = import_package(package, data, selected_spec, plan["producer_commit"], verify_existing=True)
     artifact = (Path("performance-build/artifact") / variant / mode if is_perf else
                 Path("functional-build/artifact") / mode) / case_id / case_id
@@ -397,7 +439,7 @@ def catalog_specs(validate_sources=True):
                     "07仅接受N1024/N8192且L4性能用例")
         else:
             require(row["kind"] == "native", "06必须为原生应用用例")
-            if is_compiler_package(row) and validate_sources:
+            if is_external_compiler_case(row) and validate_sources:
                 compiler_package_pin(row)
         source = Path(row["source"])
         require(not source.is_absolute() and ".." not in source.parts and
@@ -436,12 +478,20 @@ def prepare_native(args, groups, need_perf):
             "producer不是当前固定提交")
     require(not functional.output(["git", "-C", args.producer, "status", "--porcelain"]),
             "producer必须干净，禁止混入本地编码修改")
-    targets = {"hpu_validate_package"}
+    targets = set()
+    need_validator = need_perf
     for spec in groups:
+        if is_compiler_handoff(spec):
+            continue
+        need_validator = True
         if not is_compiler_package(spec):
             targets.add(spec["target"])
+    if need_validator:
+        targets.add("hpu_validate_package")
     if need_perf:
         targets.add("hpu_frontend_operator_generator")
+    if not targets:
+        return pin, None
     run(["cmake", "-S", ROOT / "tools/operator_perf", "-B", args.native_build,
          "-DINLINE_ASM_ROOT=" + str(args.producer), "-DCMAKE_BUILD_TYPE=Release"])
     run(["cmake", "--build", args.native_build, "--parallel", args.jobs, "--target", *sorted(targets)])
@@ -489,11 +539,20 @@ def stage_runtime(args, spec, elf, binfile):
 
 def build_functional(args, spec, pin, validator):
     source = args.output / "packages/functional" / spec["case_id"]
-    if is_compiler_package(spec):
+    if is_compiler_handoff(spec):
+        archive, entry = compiler_package_pin(spec)
+        ensure_compiler_package(spec, archive, entry, source)
+        import_spec = {**spec, "inline_asm_baseline": entry["inline_asm_baseline"],
+                       "case_dir": entry["case_dir"], "compiler_patch_sha256": entry["compiler_patch_sha256"]}
+        import_commit = entry["commit"]
+        verify_case_program(source, import_spec)
+    elif is_compiler_package(spec):
         archive, entry = compiler_package_pin(spec)
         ensure_compiler_package(spec, archive, entry, source)
         import_spec = {**spec, "inline_asm_baseline": entry["inline_asm_baseline"]}
         import_commit = entry["commit"]
+        run([validator, source], stdout=subprocess.DEVNULL)
+        verify_case_program(source, spec)
     else:
         if spec["profile"] == "application":
             command = [args.native_build / "inline-asm" / spec["target"],
@@ -506,8 +565,8 @@ def build_functional(args, spec, pin, validator):
         ensure_package(args, spec, pin, command, source)
         import_spec = spec
         import_commit = pin
-    run([validator, source], stdout=subprocess.DEVNULL)
-    verify_case_program(source, spec)
+        run([validator, source], stdout=subprocess.DEVNULL)
+        verify_case_program(source, spec)
     data = args.output / "generated/functional" / spec["case_id"]
     meta = import_package(source, data, import_spec, import_commit, verify_existing=True)
     if is_psync_case(spec):
