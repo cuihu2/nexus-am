@@ -41,7 +41,7 @@ $(error HPU_DUMP_RESULTS=1 requires HPU_LOG_LEVEL=2)
 endif
 endif
 
-# 此入口只编译原有00～02共35项定向测试；03～07走Makefile.native.case。
+# 此入口只编译00～02共41项定向测试；03～07走Makefile.native.case。
 LOWLEVEL_GROUP := $(firstword $(subst _, ,$(CASE_ID)))
 ifeq ($(LOWLEVEL_GROUP),00)
 EXPECTED_SOURCE := $(TEST_ROOT)/src/00_smoke/$(CASE_ID).c

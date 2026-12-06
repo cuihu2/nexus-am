@@ -116,6 +116,43 @@ void generate(const fs::path& root, const std::string& commit) {
                 operation+" p"+std::to_string(data)+", p"+std::to_string(parameter)+", "+std::to_string(stage)+", 0, 0");
         }
     }
+    // General IT review extensions (Q2/Q3/Q4/Q7/Q8): assembled strictly via inline-asm v1.2 encoder.
+    for (unsigned obj : {8U, 10U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U, 31U, 32U, 62U, 63U}) {
+        const auto p = "P" + std::to_string(obj);
+        const auto op = "p" + std::to_string(obj);
+        add("HPU_INSN_DLOAD_" + p + "_POLY", "dload x10, x11, " + op + ", 0, 0, 0");
+        for (unsigned release = 0; release < 2; ++release)
+            add("HPU_INSN_DSTORE_" + p + (release ? "_RELEASE" : "_KEEP"),
+                "dstore x10, x11, " + op + ", " + std::to_string(release) + ", 0");
+        add("HPU_INSN_PFREE_" + p, "pfree " + op);
+    }
+    add("HPU_INSN_DLOAD_P0_MOD", "dload x10, x11, p0, 1, 0, 0x20");
+    add("HPU_INSN_DLOAD_P0_CP1", "dload x10, x11, p0, 0, 1, 0");
+    add("HPU_INSN_DSTORE_P0_KEEP_CP1", "dstore x10, x11, p0, 0, 1");
+    add("HPU_INSN_DSTORE_P0_RELEASE_CP1", "dstore x10, x11, p0, 1, 1");
+    add("HPU_INSN_DSTORE_P10_RELEASE_CP1", "dstore x10, x11, p10, 1, 1");
+    for (unsigned bank = 0; bank < 5; ++bank) {
+        const unsigned mask = 1U << bank;
+        add("HPU_INSN_DLOAD_P0_BANK" + std::to_string(bank),
+            "dload x10, x11, p0, 0, 0, " + std::to_string(mask));
+    }
+    for (unsigned obj = 0; obj <= 8; ++obj) {
+        const auto p = "P" + std::to_string(obj);
+        const auto op = "p" + std::to_string(obj);
+        add("HPU_INSN_DLOAD_" + p + "_BANK0", "dload x10, x11, " + op + ", 0, 0, 1");
+    }
+    for (unsigned obj = 10; obj <= 24; ++obj) {
+        const auto p = "P" + std::to_string(obj);
+        const auto op = "p" + std::to_string(obj);
+        add("HPU_INSN_DLOAD_" + p + "_SMALL", "dload x10, x11, " + op + ", 0, 1, 0x20");
+    }
+    add("HPU_INSN_PADD_P63_P31_P32", "padd p63, p31, p32");
+    add("HPU_INSN_PSUB_P62_P63_P32", "psub p62, p63, p32");
+    add("HPU_INSN_PMUL_P8_P31_P32", "pmul p8, p31, p32");
+    for (unsigned imm : {64U, 127U, 192U}) {
+        add("HPU_INSN_PMUL_IMM" + std::to_string(imm) + "_P2_P0", "pmul p2, p0, " + std::to_string(imm));
+        add("HPU_INSN_PMAC_IMM" + std::to_string(imm) + "_P2_P0", "pmac p2, p0, " + std::to_string(imm));
+    }
     add("HPU_INSN_PSYNC", "psync");
     header += "#endif\n";
     write_text(root / "include/hpu/inline_asm_mm_delivery.h", header);

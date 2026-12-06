@@ -9,14 +9,14 @@ inline-asm固定在[producer.json](producer.json)：`feature/compute-profiling@4
 | 组 | 范围 | 默认数量 |
 |---|---|---:|
 | 00 | 冒烟、波形hold、退出探针 | 11 |
-| 01 | 配置、连接与数据通路 | 8 |
-| 02 | 边界与RISC-V交叉 | 16 |
+| 01 | 配置、连接与数据通路（含Q5/Q10评审补强） | 10 |
+| 02 | 边界与RISC-V交叉（含Q2/Q3/Q4/Q7/Q8评审补强） | 20 |
 | 03 | 九条基础指令，仅N1024/level4 | 9 |
 | 04 | BConv、整体NTT/INTT、三算法KeySwitch，仅N1024/level4 | 6 |
 | 05 | 三算法×五种库操作，仅N1024/level4 | 15 |
 | 06 | 上游完整应用，原参数保持；另有6项可选API诊断 | 8 |
 | 07 | 三算法×六种操作×N1024/N8192，全部level4 | 36 |
-| 合计 | 不包含6项可选API | 109 |
+| 合计 | 不包含6项可选API | 115 |
 
 level始终是输入Q基的RNS分量数，不是SEAL chain_index，也不包含特殊P。降层后的输出可以少一个Q；例如输入level4的Rescale/ModSwitch输出通常为level3。
 
