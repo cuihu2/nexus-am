@@ -51,8 +51,8 @@ class RuntimeBuildTests(unittest.TestCase):
     def test_default_schedules_canonical_suite_and_only_one_package(self):
         low, functional, perf, native, run = self.invoke_main([], self.directory / "default")
         expected = [row for row in runtime.catalog_specs() if row["suite"] == "default"]
-        self.assertEqual(len(expected), 110)
-        self.assertEqual(sum(r["kind"] == "lowlevel" for r in expected), 35)
+        self.assertEqual(len(expected), 116)
+        self.assertEqual(sum(r["kind"] == "lowlevel" for r in expected), 41)
         self.assertEqual(len(low.call_args.args[1]), sum(r["kind"] == "lowlevel" for r in expected))
         self.assertEqual(functional.call_count, sum(r["kind"] in ("native", "instruction") for r in expected))
         self.assertEqual(perf.call_count, sum(r["kind"] == "performance" for r in expected))
