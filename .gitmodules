@@ -2,7 +2,3 @@
 	path = tests/hpu-experiments/poseidon/third_party/poseidon
 	url = https://github.com/luhang-HPU/poseidon.git
 	branch = main
-[submodule "tests/hpu_frontend_workload/third_party/inline-asm"]
-	path = tests/hputest/third_party/inline-asm
-	url = https://github.com/cuihu2/inline-asm.git
-	branch = feature/compute-profiling

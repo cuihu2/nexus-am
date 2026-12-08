@@ -8,7 +8,7 @@ import csv
 import json
 import shutil
 import tarfile
-from import_package import disassemble_v12_words, import_handoff_package, validate_dma, validate_host
+from import_package import disassemble_v12_words, import_handoff_package, import_package, validate_dma, validate_host
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -83,18 +83,18 @@ class ReceiverTests(unittest.TestCase):
         report.update(overall_status="pass", host_instruction_model={
             "status": "pass", "required": True, "verified": True,
             "ntt_contract": "raw_bit_reversed_coefficients", "hardware_contract_verified": False})
-        validate_host(report)
+        validate_host(report, require_optimization_equivalence=True)
         natural = copy.deepcopy(report)
         natural["host_instruction_model"]["ntt_contract"] = "natural_coefficient_boundaries"
         with self.assertRaisesRegex(ValueError, "raw-stage bit-reversed"):
-            validate_host(natural)
+            validate_host(natural, require_optimization_equivalence=False)
         broken = copy.deepcopy(report)
         broken["host_instruction_model"]["required"] = False
         with self.assertRaisesRegex(ValueError, "strict"):
-            validate_host(broken)
+            validate_host(broken, require_optimization_equivalence=False)
         report["host_instruction_model"]["hardware_contract_verified"] = True
         with self.assertRaisesRegex(ValueError, "hardware"):
-            validate_host(report)
+            validate_host(report, require_optimization_equivalence=True)
 
 
     def test_compiler_package_host_report_keeps_strict_oracle_and_instruction_gates(self):
@@ -105,7 +105,7 @@ class ReceiverTests(unittest.TestCase):
             "status": "pass", "required": True, "verified": True,
             "ntt_contract": "raw_bit_reversed_coefficients", "hardware_contract_verified": False})
         with self.assertRaisesRegex(ValueError, "equivalence"):
-            validate_host(report)
+            validate_host(report, require_optimization_equivalence=True)
         validate_host(report, require_optimization_equivalence=False)
         broken = copy.deepcopy(report)
         broken["host_instruction_model_verified"] = False
@@ -150,7 +150,7 @@ class RuntimeTests(unittest.TestCase):
     def test_import_handoff_package_handles_alias_outputs_and_rejects_tampering(self):
         with (ROOT / "cases.tsv").open(encoding="utf-8", newline="") as stream:
             spec = next(row for row in csv.DictReader(stream, delimiter="\t")
-                        if row["case_id"] == "06_21_bgv_modswitch_top_n128")
+                        if row["case_id"] == "06_07_bgv_modswitch_top_n128")
         entry = json.loads((ROOT / "compiler_packages.json").read_text(encoding="utf-8"))["packages"][spec["case_id"]]
         archive = ROOT / entry["archive"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -187,6 +187,35 @@ class RuntimeTests(unittest.TestCase):
             rb_path.write_bytes(rb)
             with self.assertRaisesRegex(ValueError, "readonly line"):
                 import_handoff_package(pkg_dir, tmp_path / "delivery_bad", import_spec, entry["commit"])
+
+
+    def test_import_v1_compiler_package_without_external_validator(self):
+        with (ROOT / "cases.tsv").open(encoding="utf-8", newline="") as stream:
+            spec = next(row for row in csv.DictReader(stream, delimiter="\t")
+                        if row["case_id"] == "06_01_ckks_chain_n8192")
+        entry = json.loads((ROOT / "compiler_packages.json").read_text(encoding="utf-8"))["packages"][spec["case_id"]]
+        archive = ROOT / entry["archive"]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pkg_dir = tmp_path / "pkg"
+            with tarfile.open(archive, "r:gz") as bundle:
+                for member in bundle.getmembers():
+                    parts = Path(member.name).parts
+                    if len(parts) >= 2:
+                        target = pkg_dir / Path(*parts[1:])
+                        if member.isdir():
+                            target.mkdir(parents=True, exist_ok=True)
+                        else:
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            with bundle.extractfile(member) as src, target.open("wb") as dst:
+                                shutil.copyfileobj(src, dst)
+            import_spec = {**spec, "inline_asm_baseline": entry["inline_asm_baseline"]}
+            dest = tmp_path / "delivery"
+            meta = import_package(pkg_dir, dest, import_spec, entry["commit"], verify_existing=False)
+            self.assertEqual(meta["OUTPUT_COUNT"], 6)
+            self.assertEqual(meta["GOLDEN_WORDS"], 6 * 8192)
+            self.assertIs(meta["hardware_verified"], False)
+            import_package(pkg_dir, dest, import_spec, entry["commit"], verify_existing=True)
 
 if __name__ == "__main__":
     unittest.main()

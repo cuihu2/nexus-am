@@ -22,7 +22,6 @@ endif
 
 TEST_ROOT := $(CURDIR)
 export LINKNAN_HPU_IT := 1
-INLINE_ASM_ROOT ?= $(TEST_ROOT)/third_party/inline-asm
 HPU_GENERATED_ROOT ?= $(TEST_ROOT)/build/generated
 HPU_DUMP_RESULTS ?= 0
 HPU_LOG_LEVEL ?= 1
@@ -41,7 +40,7 @@ $(error HPU_DUMP_RESULTS=1 requires HPU_LOG_LEVEL=2)
 endif
 endif
 
-# 此入口只编译00～02共41项定向测试；03～07走Makefile.native.case。
+# 此入口只编译00～02共41项定向测试；06组hpu-compiler用例走Makefile.native.case。
 LOWLEVEL_GROUP := $(firstword $(subst _, ,$(CASE_ID)))
 ifeq ($(LOWLEVEL_GROUP),00)
 EXPECTED_SOURCE := $(TEST_ROOT)/src/00_smoke/$(CASE_ID).c
@@ -114,8 +113,6 @@ CFLAGS += -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
           -DHPU_PERF_MEASURE_ROUNDS=$(HPU_PERF_MEASURE_ROUNDS) \
           -ffile-prefix-map=$(TEST_ROOT)=tests/hputest \
           -fmacro-prefix-map=$(TEST_ROOT)=tests/hputest \
-          -ffile-prefix-map=$(INLINE_ASM_ROOT)=inline-asm \
-          -fmacro-prefix-map=$(INLINE_ASM_ROOT)=inline-asm \
           -ffile-prefix-map=$(AM_HOME)=nexus-am \
           -fmacro-prefix-map=$(AM_HOME)=nexus-am
 

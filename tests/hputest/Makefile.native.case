@@ -25,31 +25,7 @@ BINARY := $(CASE_BINARY)
 SRCS := $(CASE_SOURCE) $(ROOT)/runtime/native/fixture.S \
         $(ROOT)/runtime/native/image.c $(ROOT)/runtime/native/wait.c $(ROOT)/runtime/native/check.c \
         $(ROOT)/src/common/hpu_irq.c \
-        $(DATA_DIR)/layout.c
-ifeq ($(PERFORMANCE),1)
-ifndef CASE_MEM_BASE
-$(error CASE_MEM_BASE is required for a performance testcase)
-endif
-ifndef CASE_DEGREE
-$(error CASE_DEGREE is required for a performance testcase)
-endif
-ifndef CASE_LEVEL
-$(error CASE_LEVEL is required for a performance testcase)
-endif
-ifneq ($(filter $(LOG_LEVEL),0 1),$(LOG_LEVEL))
-$(error performance testcases require LOG_LEVEL=0 or 1)
-endif
-SRCS += $(DATA_DIR)/$(PROGRAM_STEM).c \
-        $(BASELINE)/runtime/it_perf.c $(ROOT)/runtime/native/performance.c
-CFLAGS += -DMEM_BASE=$(CASE_MEM_BASE)ULL \
-          -DCASE_DEGREE=$(CASE_DEGREE)U -DCASE_LEVEL=$(CASE_LEVEL)U
-else
-SRCS += $(DATA_DIR)/$(PROGRAM_STEM).c
-ifeq ($(CASE_ID),03_08_psync_l4_n1024)
-# 三个官方fixed入口分别覆盖空闲、DMA和计算前序；不是把完整程序重复六次。
-SRCS += $(foreach state,idle dma compute,$(DATA_DIR)/$(PROGRAM_STEM)_$(state).c)
-endif
-endif
+        $(DATA_DIR)/layout.c $(DATA_DIR)/$(PROGRAM_STEM).c
 INC_DIR += $(ROOT)/include $(DATA_DIR) $(BASELINE)/include
 ASFLAGS += -Wa,-I$(DATA_DIR)
 CFLAGS += -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
@@ -70,8 +46,5 @@ CFLAGS += -g0
 $(DST_DIR)/$(ROOT)/runtime/native/image.o: $(DATA_DIR)/layout.h
 $(DST_DIR)/$(ROOT)/runtime/native/check.o: $(DATA_DIR)/layout.h
 $(addprefix $(DST_DIR)/,$(CASE_SOURCE:.c=.o)): $(DATA_DIR)/layout.h $(DATA_DIR)/program.h
-ifeq ($(PERFORMANCE),1)
-$(DST_DIR)/$(ROOT)/runtime/native/performance.o: $(DATA_DIR)/layout.h
-endif
 $(DST_DIR)/$(ROOT)/runtime/native/fixture.o: $(DATA_DIR)/image.u32.bin \
                                       $(DATA_DIR)/golden.u32.bin $(DATA_DIR)/writable.u8.bin

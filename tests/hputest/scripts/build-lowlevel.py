@@ -33,18 +33,14 @@ def selected_cases(root):
 
 
 def prepare(args):
-    expected = json.loads((ROOT / "producer.json").read_text())["commit"]
-    actual_commit = subprocess.check_output(
-        ["git", "-C", args.producer, "rev-parse", "HEAD"], text=True).strip()
-    require(actual_commit == expected, "低层producer路径不是当前固定新版提交")
     metadata = args.generated / "lowlevel.json"
     if not metadata.is_file():
         subprocess.run([sys.executable, ROOT / "scripts/prepare-lowlevel.py",
-                        "--producer", args.producer, "--output", args.generated,
+                        "--output", args.generated,
                         "--native-build", args.output / "native-lowlevel"], check=True)
     actual = json.loads(metadata.read_text())
-    require(actual.get("producer_commit") == expected and actual.get("isa") == "64-object-v1.2"
-            and actual.get("twiddle") == "hpu-twiddle-k8-v1", "现有低层生成目录不是当前新版交付")
+    require(actual.get("encoder") == "hpu-objects64-v1.2-builtin" and actual.get("isa") == "64-object-v1.2"
+            and actual.get("twiddle") == "hpu-twiddle-k8-v1", "现有低层生成目录不是当前v1.2自包含编码交付")
     with (args.generated / "lowlevel-encodings.tsv").open(newline="", encoding="utf-8") as stream:
         return {int(row["word_hex"], 16) for row in csv.DictReader(stream, delimiter="\t")}
 
@@ -106,7 +102,7 @@ def build_case(args, row, allowed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("am-home", "producer", "output", "generated"):
+    for name in ("am-home", "output", "generated"):
         parser.add_argument("--" + name, required=name != "generated", type=lambda value: Path(value).resolve())
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--cross", default=os.environ.get("CROSS_COMPILE", "riscv64-linux-gnu-"))

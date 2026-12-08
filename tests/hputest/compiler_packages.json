@@ -1,7 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "repository": "https://github.com/18241950925/hpu-compiler.git",
   "packages": {
-    "06_15_ckks_chain_n8192": {
+    "06_01_ckks_chain_n8192": {
       "format": "hpu-application-package",
       "archive": "external/hpu-compiler/hpu-ckks-it-cf2c66ab070f.tar.gz",
       "root": "ckks-chain-v1",
@@ -9,7 +10,7 @@
       "commit": "cf2c66ab070f0dcce3a2475951ec8533309204f5",
       "inline_asm_baseline": "6375da38ea34e7543ae3b12ae5dabb6c81633ce0"
     },
-    "06_16_ckks_chain_n128": {
+    "06_02_ckks_chain_n128": {
       "format": "hpu-standalone-kernel",
       "archive": "external/hpu-compiler/hpu-st-case-handoff-cf2c66ab070f.tar.gz",
       "root": "hpu-st-case-handoff",
@@ -19,7 +20,7 @@
       "compiler_patch_sha256": "c9725e2d85b9638be36b51c30788c056c823c5509fa3ec61298f7aadea0add5e",
       "inline_asm_baseline": "6375da38ea34e7543ae3b12ae5dabb6c81633ce0"
     },
-    "06_17_ckks_chain_l3_n1024": {
+    "06_03_ckks_chain_l3_n1024": {
       "format": "hpu-standalone-kernel",
       "archive": "external/hpu-compiler/hpu-st-case-handoff-cf2c66ab070f.tar.gz",
       "root": "hpu-st-case-handoff",
@@ -29,7 +30,7 @@
       "compiler_patch_sha256": "c9725e2d85b9638be36b51c30788c056c823c5509fa3ec61298f7aadea0add5e",
       "inline_asm_baseline": "6375da38ea34e7543ae3b12ae5dabb6c81633ce0"
     },
-    "06_18_bfv_modswitch_n8192": {
+    "06_04_bfv_modswitch_n8192": {
       "format": "hpu-standalone-kernel",
       "archive": "external/hpu-compiler/hpu-st-case-handoff-cf2c66ab070f.tar.gz",
       "root": "hpu-st-case-handoff",
@@ -39,7 +40,7 @@
       "compiler_patch_sha256": "c9725e2d85b9638be36b51c30788c056c823c5509fa3ec61298f7aadea0add5e",
       "inline_asm_baseline": "6375da38ea34e7543ae3b12ae5dabb6c81633ce0"
     },
-    "06_19_bfv_modswitch_prod_n128": {
+    "06_05_bfv_modswitch_prod_n128": {
       "format": "hpu-standalone-kernel",
       "archive": "external/hpu-compiler/hpu-st-case-handoff-cf2c66ab070f.tar.gz",
       "root": "hpu-st-case-handoff",
@@ -49,7 +50,7 @@
       "compiler_patch_sha256": "c9725e2d85b9638be36b51c30788c056c823c5509fa3ec61298f7aadea0add5e",
       "inline_asm_baseline": "6375da38ea34e7543ae3b12ae5dabb6c81633ce0"
     },
-    "06_20_bgv_modswitch_n8192": {
+    "06_06_bgv_modswitch_n8192": {
       "format": "hpu-standalone-kernel",
       "archive": "external/hpu-compiler/hpu-st-case-handoff-cf2c66ab070f.tar.gz",
       "root": "hpu-st-case-handoff",
@@ -59,7 +60,7 @@
       "compiler_patch_sha256": "c9725e2d85b9638be36b51c30788c056c823c5509fa3ec61298f7aadea0add5e",
       "inline_asm_baseline": "6375da38ea34e7543ae3b12ae5dabb6c81633ce0"
     },
-    "06_21_bgv_modswitch_top_n128": {
+    "06_07_bgv_modswitch_top_n128": {
       "format": "hpu-standalone-kernel",
       "archive": "external/hpu-compiler/hpu-st-case-handoff-cf2c66ab070f.tar.gz",
       "root": "hpu-st-case-handoff",

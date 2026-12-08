@@ -1,11 +1,13 @@
 """同名发令源码是实际构建门禁，不是无人引用的展示副本。"""
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import case_program
+from hpu_isa_v12 import assemble_source
 
 
 class CaseProgramTests(unittest.TestCase):
@@ -17,12 +19,12 @@ class CaseProgramTests(unittest.TestCase):
         (self.package / "program").mkdir(parents=True)
         (self.package / "package.json").write_text(json.dumps({"program_asm": "program/op.asm"}))
         (self.package / "program/op.asm").write_text("padd p2, p0, p1\npsync\n")
-        self.source = self.root / "src/05_library/01_n128/05_001_ckks_hadd_l1_n128.c"
+        self.source = self.root / "src/06_applications/06_01_demo.c"
         self.source.parent.mkdir(parents=True)
         self.source.write_text("int main(void) { return 0; }\n")
         self.source.with_suffix(".asm").write_text("padd p2, p0, p1\npsync\n")
         self.spec = dict(source=self.source.relative_to(self.root).as_posix(),
-                         case_id=self.source.stem, kind="native")
+                         case_id=self.source.stem, kind="native", profile="compiler_package")
         self.patcher = patch.object(case_program, "ROOT", self.root)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
@@ -41,16 +43,19 @@ class CaseProgramTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "缺失"):
             case_program.verify_case_program(self.package, self.spec)
 
-    def test_noopt_requires_its_own_reviewed_program(self):
-        spec = dict(self.spec, kind="performance", variant="noopt")
-        with self.assertRaisesRegex(ValueError, "缺失"):
-            case_program.verify_case_program(self.package, spec)
-        self.source.with_suffix(".noopt.asm").write_text("padd p2, p0, p1\npsync\n")
-        self.assertEqual(case_program.verify_case_program(self.package, spec),
-                         self.source.with_suffix(".noopt.asm"))
+    def test_handoff_program_disassembles_and_verifies_inst32(self):
+        handoff = self.root / "handoff"
+        (handoff / "demo/compiled").mkdir(parents=True)
+        words = [word for word, _ in assemble_source("padd p2, p0, p1\npsync\n")]
+        (handoff / "demo/compiled/program.inst32").write_bytes(struct.pack(f"<{len(words)}I", *words))
+        spec = {**self.spec, "profile": "compiler_handoff", "case_dir": "demo"}
+        self.assertEqual(case_program.verify_case_program(handoff, spec), self.source.with_suffix(".asm"))
+        self.source.with_suffix(".asm").write_text("psub p2, p0, p1\npsync\n")
+        with self.assertRaisesRegex(ValueError, "发令序列"):
+            case_program.verify_case_program(handoff, spec)
 
     def test_mismatched_name_and_escaping_paths_are_rejected(self):
-        for spec in (dict(self.spec, case_id="05_002_other"),
+        for spec in (dict(self.spec, case_id="06_02_other"),
                      dict(self.spec, source="../" + self.spec["source"])):
             with self.subTest(spec=spec), self.assertRaises(ValueError):
                 case_program.verify_case_program(self.package, spec)

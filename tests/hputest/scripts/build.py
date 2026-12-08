@@ -1,4 +1,4 @@
-"""统一原生用例的目标构建与机器字验证；不维护第二套清单或发布入口。"""
+"""统一原生用例的目标构建、机器字与只读嵌入镜像验证。"""
 from pathlib import Path
 import re
 import struct
@@ -21,15 +21,15 @@ def verify_elf(path, cross, meta):
     data = path.read_bytes()
     require(data[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", data, 18)[0] == 243,
             "expected little-endian RV64 ELF")
+    base = int(meta.get("memory_base", "0x87000000"), 0)
     phoff = struct.unpack_from("<Q", data, 32)[0]
     size, count = struct.unpack_from("<HH", data, 54)
     for index in range(count):
         kind, flags, off, va, pa, filesz, memsz, alignment = struct.unpack_from("<IIQQQQQQ", data, phoff + index * size)
         if kind == 1 and memsz:
-            require(pa + memsz <= 0x87000000, "ELF LOAD segment overlaps workload DDR")
+            require(pa + memsz <= base, "ELF LOAD segment overlaps workload DDR")
     # GCC会把大函数拆成.part.0或.constprop.0；按实际text符号查找，不能假定原名保留。
     symbols = output([cross + "nm", "-S", "--defined-only", path]).splitlines()
-    # 新版实际执行fixed hpu_run；旧版wrapper无HPU字时才检查其dynamic callee。
     for entry in ("hpu_run_", "hpu_program_"):
         prefix = entry + meta["program_stem"]
         names = [row.split()[-1] for row in symbols if len(row.split()) == 4 and
@@ -41,6 +41,44 @@ def verify_elf(path, cross, meta):
         if actual:
             return actual
     raise ValueError("missing native HPU program text")
+
+
+def verify_embedded(elf, data, meta, cross):
+    listing = output([cross + "nm", "-S", "--defined-only", elf])
+    with elf.open("rb") as stream:
+        header = stream.read(64)
+        require(header[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", header, 18)[0] == 243,
+                "expected little-endian RV64 ELF")
+        base, ram_end = int(meta["memory_base"], 0), 0x80000000 + int(meta["minimum_ram_bytes"])
+        require(base + (data / "image.u32.bin").stat().st_size <= ram_end, "runtime image exceeds RAM")
+        phoff, shoff = struct.unpack_from("<QQ", header, 32)
+        phsize, phcount, shsize, shcount = struct.unpack_from("<HHHH", header, 54)
+        require(phsize == 56 and shsize == 64, "invalid ELF table layout")
+        for index in range(phcount):
+            stream.seek(phoff + phsize * index)
+            kind, flags, offset, va, pa, filesz, memsz, align = struct.unpack("<IIQQQQQQ", stream.read(56))
+            require(kind != 1 or not memsz or pa + memsz <= base, "ELF LOAD overlaps DDR")
+        for symbol, filename in (("initial_image", "image.u32.bin"), ("golden_words", "golden.u32.bin"),
+                                 ("writable_lines", "writable.u8.bin")):
+            matches = re.findall(r"^([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+[Rr]\s+" + symbol + r"$", listing, re.M)
+            require(len(matches) == 1, "missing/duplicate readonly symbol: " + symbol)
+            address, length = (int(value, 16) for value in matches[0])
+            require(length == (data / filename).stat().st_size, "embedded size differs: " + symbol)
+            found = False
+            for index in range(shcount):
+                stream.seek(shoff + shsize * index)
+                _, kind, flags, start, offset, size, *_ = struct.unpack("<IIQQQQIIQQ", stream.read(64))
+                if kind == 1 and flags & 2 and not flags & 1 and start <= address and address + length <= start + size:
+                    stream.seek(offset + address - start)
+                    with (data / filename).open("rb") as expected:
+                        remaining = length
+                        while remaining:
+                            count = min(remaining, 1024 * 1024)
+                            require(stream.read(count) == expected.read(count), "embedded data differs: " + symbol)
+                            remaining -= count
+                    found = True
+                    break
+            require(found, "symbol is not in a readonly PROGBITS section: " + symbol)
 
 
 def build_case(args, spec, data, meta, mode):
@@ -56,13 +94,9 @@ def build_case(args, spec, data, meta, mode):
          f"LOG_LEVEL={int(mode != 'silent')}", f"WAIT_CYCLES={args.wait_cycles}",
          f"CASE_OBJ_DIR={objects}", f"CASE_BINARY={binary}"])
     run([args.cross + "strip", "--strip-debug", str(binary) + ".elf"])
-    if "psync_prefixes" in meta:
-        from psync_prefixes import verify_prefix_elf
-        verify_prefix_elf(Path(str(binary) + ".elf"), data, meta["psync_prefixes"], args.cross)
-    else:
-        actual_words = verify_elf(Path(str(binary) + ".elf"), args.cross, meta)
-        expected_words = [int(word, 2) for word in (data / (meta["program_stem"] + ".inst32")).read_text().split()]
-        require(actual_words == expected_words, "ELF HPU words differ from native package")
+    actual_words = verify_elf(Path(str(binary) + ".elf"), args.cross, meta)
+    expected_words = [int(word, 2) for word in (data / (meta["program_stem"] + ".inst32")).read_text().split()]
+    require(actual_words == expected_words, "ELF HPU words differ from compiler package")
     if mode == "silent":
         run(["python3", args.am_home / "tests/hputest/scripts/verify-silent-elf.py",
              "--elf", str(binary) + ".elf", "--cross-compile", args.cross])

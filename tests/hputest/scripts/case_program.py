@@ -1,8 +1,9 @@
-"""逐用例源码旁的HPU发令文本必须与当前inline-asm/hpu-compiler原生包完全一致。"""
+"""逐用例源码旁的HPU发令文本必须与当前hpu-compiler原生包完全一致。"""
 from pathlib import Path, PurePosixPath
 import struct
 
-from import_package import disassemble_v12_words, read_json, require
+from hpu_isa_v12 import disassemble_v12_words
+from import_package import read_json, require
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,11 +27,7 @@ def case_program_path(spec):
     source = Path(spec["source"])
     require(source.suffix == ".c" and source.stem == spec["case_id"],
             "每个用例必须有与case_id同名的独立C源码")
-    variant = spec.get("variant", "optimized")
-    require(variant in ("optimized", "noopt"), "未知发令调度版本")
-    require(variant == "optimized" or spec["kind"] == "performance",
-            "noopt仅适用于07组性能用例")
-    return source.with_suffix(".noopt.asm" if variant == "noopt" else ".asm")
+    return source.with_suffix(".asm")
 
 
 def verify_case_program(package, spec):
@@ -49,6 +46,6 @@ def verify_case_program(package, spec):
     manifest = read_json(plain_file(package, "package.json"))
     upstream = plain_file(package, manifest.get("program_asm", ""))
     require(upstream.read_bytes() == checked_in.read_bytes(),
-            f"{spec['case_id']}: 当前inline-asm发令序列与{checked_in.name}不同；"
+            f"{spec['case_id']}: 当前hpu-compiler发令序列与{checked_in.name}不同；"
             "请核对并显式更新该用例源码，不允许混用旧指令")
     return checked_in

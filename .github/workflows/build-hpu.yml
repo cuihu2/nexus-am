@@ -1,5 +1,4 @@
 name: build HPU
-
 on:
   push:
     branches: [1127]
@@ -23,14 +22,12 @@ on:
       - '.gitmodules'
   workflow_dispatch:
   workflow_call:
-
 permissions:
   contents: read
-
 jobs:
   runtime:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 60
     env:
       HPU_OUTPUT: ${{ github.workspace }}/tests/hputest/build/runtime-delivery
       TMPDIR: ${{ github.workspace }}/tests/hputest/build/runtime-delivery/tmp
@@ -38,12 +35,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Initialize the pinned HPU API
-        run: git submodule update --init tests/hputest/third_party/inline-asm
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ gcc-riscv64-linux-gnu binutils-riscv64-linux-gnu python3
+          sudo apt-get install -y gcc gcc-riscv64-linux-gnu binutils-riscv64-linux-gnu python3
       - name: Prepare disk-backed temporary files
         run: |
           df -h /tmp "$GITHUB_WORKSPACE"
@@ -54,13 +49,10 @@ jobs:
         run: |
           python3 tests/hputest/scripts/audit_sources.py --repo "$GITHUB_WORKSPACE" \
             --report "$HPU_OUTPUT/source-audit.tsv"
-      # One sequential builder reuses the native producer and shared AM libraries.
-      # Its explicit catalog excludes source, golden data, disassembly and extra variants.
-      - name: Build groups 00 to 07 (ELF and BIN)
+      - name: Build groups 00, 01, 02 and 06 (ELF and BIN)
         run: |
           python3 tests/hputest/scripts/build-runtime.py \
             --am-home "$GITHUB_WORKSPACE" \
-            --producer "$GITHUB_WORKSPACE/tests/hputest/third_party/inline-asm" \
             --output "$HPU_OUTPUT" --jobs 4
       - name: Check that only catalog runtime files can be uploaded
         run: |

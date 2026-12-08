@@ -73,8 +73,10 @@ def validate_catalogs(repo, root, catalogs, files):
                 numbers[group].append(number)
                 try:
                     degree, level = integer(row, ("degree", "N")), integer(row, ("level", "L"))
-                    if not 0 <= degree <= 8192 or not 0 <= level <= 4:
-                        raise ValueError("N>8192或L>4，或参数为负")
+                    max_n = 65536 if group == "06" else 8192
+                    max_l = 16 if group == "06" else 4
+                    if not 0 <= degree <= max_n or not 0 <= level <= max_l:
+                        raise ValueError(f"N>{max_n}或L>{max_l}，或参数为负")
                     if group in ("03", "04", "05"):
                         if (degree, level) != (1024, 4):
                             raise ValueError("03～05仅接受N1024/L4")
@@ -119,7 +121,8 @@ def validate_catalogs(repo, root, catalogs, files):
         if name not in sources:
             errors.append(f"{name}: 留有未被canonical清单引用的案例源码")
         # 仅解释案例文件名的参数标签，不扫描普通架构/数学常数。
-        for key, cap in (("n", 8192), ("l(?:evel)?", 4)):
+        is_g06 = path.name.startswith("06_")
+        for key, cap in (("n", 65536 if is_g06 else 8192), ("l(?:evel)?", 16 if is_g06 else 4)):
             for match in re.finditer(r"(?:^|_)" + key + r"(\d+)(?=_|\.|$)", path.name, re.I):
                 if int(match[1]) > cap:
                     errors.append(f"{name}: 案例文件名参数超过当前规模限制")
@@ -176,7 +179,7 @@ def references(repo, files):
 def inventory(repo, root, files, catalogs, sources, edges):
     roots = {name for name in files if name in {str(root / "Makefile"), str(root / "Makefile.case"),
              str(root / "Makefile.native.case"), str(root / "scripts/build-runtime.py"),
-             str(root / "producer.json"), *(str(path) for path in catalogs)}}
+             str(root / "compiler_packages.json"), *(str(path) for path in catalogs)}}
     roots.update(name for name in files if Path(name).name.startswith(("test_", "test-")))
     roots.update(sources)
     proofs = {name: name for name in roots}

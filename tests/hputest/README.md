@@ -1,65 +1,62 @@
-# HPU IT用例
+# HPU IT / ST 用例（1127 分支：去 `inline-asm` 版）
 
-活动源码、依赖和构建只保留本目录一份。[cases.tsv](cases.tsv)是唯一清单。默认交付一个`hpu.zip`，按00～07分组，只含ELF和BIN；源码和完整指令直接在GitHub本目录查看。
+`1127` 分支已**彻底移除 `inline-asm` 子模块与旧 `03～07` 外部 C++ 生成器**，专注维护：
+- **底层定向验证（`00～02` 组，41 项）**：使用自包含的 `hpu-objects64-v1.2` 编码器（[hpu_isa_v12.py](scripts/hpu_isa_v12.py)）与 K=8 NTT 物理布局模型（[hpu_ntt_layout.py](scripts/hpu_ntt_layout.py)）本地生成，无需任何外部子模块；
+- **`hpu-compiler` 应用与 ST 交付（`06` 组，7 项）**：直接消费 `18241950925/hpu-compiler` 导出的 `hpu-application-package`（V1）与 `hpu-standalone-kernel` 交接包，固定记录在 [compiler_packages.json](compiler_packages.json)（schema v2），在 Python 接收器中完成全部机器字、DMA、只读区与 golden 校验，零 CMake 构建。
 
-inline-asm固定在[producer.json](producer.json)：`feature/compute-profiling@4e26659`；外部`hpu-compiler`预生成应用包固定在[compiler_packages.json](compiler_packages.json)（`06_15_ckks_chain_n8192`，commit `cf2c66ab070f`，inline-asm基线`6375da38`）。不修改SDK或RTL。
+> 历史 `inline-asm` 对应的 `03～07` 回归仍完整保留在 `master` 分支。
 
 ## 当前分组
 
+[cases.tsv](cases.tsv) 是唯一清单；默认交付单个 `hpu.zip`（只含 ELF 与 BIN）。
+
 | 组 | 范围 | 默认数量 |
 |---|---|---:|
-| 00 | 冒烟、波形hold、退出探针 | 11 |
-| 01 | 配置、连接与数据通路（含Q5/Q10评审补强） | 10 |
-| 02 | 边界与RISC-V交叉（含Q2/Q3/Q4/Q7/Q8评审补强） | 20 |
-| 03 | 九条基础指令，仅N1024/level4 | 9 |
-| 04 | BConv、整体NTT/INTT、三算法KeySwitch，仅N1024/level4 | 6 |
-| 05 | 三算法×五种库操作，仅N1024/level4 | 15 |
-| 06 | 上游完整应用8项＋hpu-compiler应用与ST用例7项（`06_15`～`06_21`）；另有6项可选API诊断 | 15 |
-| 07 | 三算法×六种操作×N1024/N8192，全部level4 | 36 |
-| 合计 | 不包含6项可选API | 122 |
+| 00 | 冒烟、波形 hold、退出探针 | 11 |
+| 01 | 配置、连接与数据通路（含 Q5/Q10 评审补强） | 10 |
+| 02 | 边界与 RISC-V 交叉（含 Q2/Q3/Q4/Q7/Q8 评审补强） | 20 |
+| 06 | `hpu-compiler` 应用与 ST 用例（`06_01`～`06_07`） | 7 |
+| 合计 | 全部无 `inline-asm` 依赖 | 48 |
 
-level始终是输入Q基的RNS分量数，不是SEAL chain_index，也不包含特殊P。降层后的输出可以少一个Q；例如输入level4的Rescale/ModSwitch输出通常为level3。
+### 06 组 `hpu-compiler` 用例一览
+- `06_01_ckks_chain_n8192`：`ckks-chain-v1`（CKKS multiply->relinearize->rescale，`N=8192, L=4->3`）
+- `06_02_ckks_chain_n128`：`ckks-chain-n128`（CKKS 算子链，`N=128, L=4->3`）
+- `06_03_ckks_chain_l3_n1024`：`ckks-chain-level3`（CKKS 算子链，`N=1024, L=3->2`）
+- `06_04_bfv_modswitch_n8192`：`bfv-mod-switch-n8192`（BFV 两级 `mod_switch`，`N=8192, L=3->2/1`）
+- `06_05_bfv_modswitch_prod_n128`：`bfv-mod-switch-product`（BFV 三分量乘积 `mod_switch`，`N=128, L=4->3`）
+- `06_06_bgv_modswitch_n8192`：`bgv-mod-switch-n8192`（BGV 两级 `mod_switch`，`N=8192, L=3->2/1`）
+- `06_07_bgv_modswitch_top_n128`：`bgv-mod-switch-top`（BGV 顶层 `mod_switch` 含 `original`/`alias`，`N=128, L=4->3`）
 
-03～05已删除其它N/level的用例及其C/ASM，不再保留原N4096定向或特殊参数回归。07仅留两个N；BGV从旧level3真实改为level4，重新生成模数、数据、指令与golden，不能沿用旧L3的通过记录或性能数字。00～02保留原测试源码，06保留原参数但与03～07一起恢复CPU中断完成检查。
+旧编号映射见 [case-id-migration.tsv](docs/case-id-migration.tsv)，评审差距与验证边界见 [VERIFICATION_REVIEW_GAPS.md](docs/VERIFICATION_REVIEW_GAPS.md)。
 
-## 源码与编号
-
-每例一份与case_id同名的C，完整写出配置、具名发令、等待和自检；只有底层接口共用。参数用例旁有同名`.asm`，07另有`.noopt.asm`。构建必须核对这些指令文本与固定生产者的原生包，不能只改文件名或参数标签。
-
-所有组内号从01连续排列，统一两位，例如：
-
-- `03_01_padd_l4_n1024.c`：PADD。
-- `05_01_ckks_hadd_l4_n1024.c`：CKKS HADD。
-- `07_13_bgv_keyswitch_l4_n1024.c`：BGV KeySwitch性能。
-
-03～05文件直接放在各组目录，不再套多层N/level目录。07按`01_n1024`、`02_n8192`从小到大分目录。旧日志编号见[迁移表](docs/case-id-migration.tsv)，历史被移除源码从Git查看。
-
-失败输出包含用例编号、具体C文件、source-line、阶段及STATUS/IRQ/FAULT；静默版在`workload_trace.source_line`保存失败行号。默认只输出短摘要与错误，不逐系数打印。
-
-## 构建
+## 构建与接入新交接包
 
 ```bash
-git submodule update --init tests/hputest/third_party/inline-asm
-
+# 查看清单
 make -C tests/hputest list
-make -C tests/hputest all OUTPUT_ROOT=/disk/hpu/all
-make -C tests/hputest group GROUP=05 OUTPUT_ROOT=/disk/hpu/library
-make -C tests/hputest one CASE_ID=03_01_padd_l4_n1024 OUTPUT_ROOT=/disk/hpu/padd
-make -C tests/hputest performance N=8192 OUTPUT_ROOT=/disk/hpu/perf-8192
 
-# 另行按需构建，不混入默认下载包
-make -C tests/hputest api OUTPUT_ROOT=/disk/hpu/api
+# 构建全部 48 项（ELF + BIN）
+make -C tests/hputest all OUTPUT_ROOT=/disk/hpu/all
+
+# 仅构建 06 组 hpu-compiler 应用与 ST 用例（零 CMake，秒级完成）
+make -C tests/hputest st OUTPUT_ROOT=/disk/hpu/st
+
+# 仅构建 00～02 底层定向用例
+make -C tests/hputest lowlevel OUTPUT_ROOT=/disk/hpu/lowlevel
+
+# 单项或静默构建（关闭 UART）
+make -C tests/hputest one CASE_ID=06_01_ckks_chain_n8192 OUTPUT_ROOT=/disk/hpu/ckks
 make -C tests/hputest silent OUTPUT_ROOT=/disk/hpu/silent
+
+# 一键登记新的 hpu-compiler ST 交接包
+python3 tests/hputest/scripts/sync_compiler_handoff.py \
+  --archive external/hpu-compiler/<new-handoff>.tar.gz
+
+# 契约单测与源码审计
+make -C tests/hputest test
+make -C tests/hputest audit
 ```
 
-每次使用新磁盘目录。失败任务仅在源码、清单、参数相同条件下用`RESUME=1`恢复；不能混用旧缓存。`VARIANT=noopt`只影响07，默认optimized。`WAIT_CYCLES`是软件完成等待预算，不等于仿真器的总cycle上限。
-
 ## 验证边界
-
-`make test`运行契约测试，`make audit`核对独立入口、编号、参数范围、重复语义和源码引用。算法库参考仍为inline-asm自带modified-SEAL，原始结果逐word比较，不以近似解密相等掩盖错误。
-
-03～06默认以末尾一次PSYNC触发真实CPU外部中断完成；07的官方profiled入口在预加载、主体和尾部边界使用PSYNC，每次均通过新的CPU外部中断事件确认。仅显式MMIO用例保留纯轮询。03_08仍验证空闲/DMA/计算各两轮，中间rearm和跨close/open后CTE只初始化一次。
-
-07采用`execution_window_irq_v1`、`profile=continuous`：排除安全预加载及原有尾部写回，计入全部算术、主体必要DMA、CPU发令和完成回调/中断开销，不是纯计算cycle。沿用官方`hpu_run_*_profiled(hooks,sample)`和两次clock hook，不自行拆指令或改写原生C，详见[性能口径](docs/PERFORMANCE.md)。旧端到端`issue_to_irq_done_v1`及MMIO口径`issue_to_done_v2`不与新样本混合统计。
-
-构建、软件模型和ELF检查不是RTL/FPGA通过。新版程序仍需匹配64对象、NTT ABI v4及在线PMUL mode=1的RTL。`00_01`故意无限保持，`00_11`故意返回1，不能要求所有ELF都返回0。Poseidon/watchdog条件实验仍在`tests/hpu-experiments`，不进入默认包。
+`make test` 运行主机契约单测，`make audit` 核对独立入口、连续编号、语义去重与源码引用。
+构建、软件模型、机器字反汇编与嵌入镜像检查通过均为 `BUILD_READY_NOT_IT_PASS`（`hardware_verified: false`），**不代表 RTL 仿真或 FPGA 硬件通过**。`00_01` 故意无限保持，`00_11` 故意返回 1，不能要求所有 ELF 返回 0。
