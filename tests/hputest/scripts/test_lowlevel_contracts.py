@@ -29,6 +29,13 @@ class LowLevelHostContracts(unittest.TestCase):
                 (build / (script.removesuffix(".py") + ".log")).write_text(result.stdout + result.stderr)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_cache_readback_uses_cbo_flush_not_inval(self):
+        for rel in ("include/hpu/cache.h", "runtime/native/image.c"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            with self.subTest(path=rel):
+                self.assertNotIn(".insn i 0x0f, 2, x0, %0, 0", text)
+                self.assertEqual(text.count(".insn i 0x0f, 2, x0, %0, 2"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
