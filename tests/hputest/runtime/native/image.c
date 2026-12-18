@@ -21,9 +21,11 @@ void clean_lines(unsigned lines) {
 
 void invalidate_lines(unsigned lines) {
 #ifndef WORKLOAD_HOST_TEST
+    /* 使用 cbo.flush (imm12=2) 而非丢弃式 cbo.inval (imm12=0)，
+     * 避免 DSTORE CP=1 (AWCACHE=0xB) 写入共享 LLC 的脏行在读回前被作废。 */
     uintptr_t end = MEM_BASE + (uintptr_t)lines * LINE_BYTES;
     for (uintptr_t addr = MEM_BASE; addr < end; addr += 64U)
-        __asm__ volatile(".insn i 0x0f, 2, x0, %0, 0" : : "r"(addr) : "memory");
+        __asm__ volatile(".insn i 0x0f, 2, x0, %0, 2" : : "r"(addr) : "memory");
     mem_fence();
 #else
     (void)lines;
